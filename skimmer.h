@@ -5,24 +5,24 @@
 #include <stdatomic.h>
 #include "miniaudio.h"
 
-#define SAMPLE_RATE          8000     // 4 kHz Nyquist
-#define WIN_SIZE             160      // 160-sample Hann window (20 ms fast onset)
-#define CORR_WIN_SIZE        320      // 320-sample Hann window (40 ms narrowband matched filter)
-#define FFT_SIZE             512      // Zero-padded to 512 points (15.625 Hz/bin)
-#define HOP_SIZE             40       // 40 samples = 5 ms step (75% overlap)
-#define BIN_HZ               ((double)SAMPLE_RATE / FFT_SIZE) // 15.625 Hz
+#define SAMPLE_RATE          48000     // 48 kHz
+#define WIN_SIZE             960       // 960-sample Hann window (20 ms, ~100 Hz main lobe)
+#define CORR_WIN_SIZE        1920      // 1920-sample Hann window (40 ms, ~50 Hz narrowband matched filter)
+#define FFT_SIZE             4096      // Zero-padded to 4096 points (11.71875 Hz/bin)
+#define HOP_SIZE             240       // 240 samples = 5.0 ms step (200 Hz frame rate)
+#define BIN_HZ               ((double)SAMPLE_RATE / FFT_SIZE) // 11.71875 Hz
 
-#define MIN_BIN              19       // ~296.9 Hz
-#define MAX_BIN              192      // 3000.0 Hz
-#define NUM_BINS             (MAX_BIN - MIN_BIN + 1) // 174 active bins
+#define MIN_BIN              25        // ~293.0 Hz
+#define MAX_BIN              256       // 3000.0 Hz
+#define NUM_BINS             (MAX_BIN - MIN_BIN + 1) // 232 active bins
 
-#define INPUT_SCALE          0.32f    // Linear headroom scaling (zero inter-station pumping)
-#define MIN_ABS_MAG          1.1      // Minimum raw FFT magnitude floor
-#define MAX_STATIONS         8        // Up to 8 simultaneous Morse stations
-#define MAX_SPOTS            32       // Local ring buffer of deduplicated DX spots
-#define GUARD_BINS           7        // +/- 7 bins (+/- 109.4 Hz) Hann main-lobe exclusion zone
-#define TRACKER_TIMEOUT_MS   6500.0   // Hold track across deep QSB fades (6.5s)
-#define CANDIDATE_TIMEOUT_MS 1200.0   // Survive at least one word space before expiring (1.2s)
+#define INPUT_SCALE          1.0f      // Scale factor for live mic/radio input
+#define MIN_ABS_MAG          1.1       // Minimum raw FFT magnitude floor to reject dead-air noise
+#define MAX_STATIONS         8         // Up to 8 simultaneous Morse stations
+#define MAX_SPOTS            32        // Local ring buffer of deduplicated DX spots
+#define GUARD_BINS           9         // +/- 9 bins (+/- 105.5 Hz) Hann main-lobe exclusion zone
+#define TRACKER_TIMEOUT_MS   6500.0    // Hold track across deep QSB fades (6.5s)
+#define CANDIDATE_TIMEOUT_MS 1200.0    // Survive at least one word space before expiring (1.2s)
 
 #define SPEC_COLS            64
 #define TEXT_VIEW_LEN        52
@@ -39,6 +39,7 @@ typedef struct {
     double freq_hz;
     int wpm;
     int snr_db;
+    int in_db;                    // 1 if matched in MASTER.SCP
 } DxSpot;
 
 typedef struct {
@@ -61,6 +62,7 @@ typedef struct {
     double prev_iq_i;
     double prev_iq_q;
     int    has_prev_iq;
+    int    prev_long_win;
 
     // Dual-Envelope QSB Slicer + QRM Collision Guard
     double env_high;              // Key-down peak envelope (rides down QSB fades)
@@ -121,6 +123,9 @@ typedef struct {
     double squelch_snr;
     double dial_khz;              // Optional USB VFO dial frequency in kHz (0.0 = audio Hz mode)
     int quiet_mode;               // 1 = headless mode (no ANSI TUI output)
+    int debug_elements;           // 1 = print early element timings on speed lock
+    int strict_db;                // 1 = only emit DX spots present in MASTER.SCP
+    char db_path[256];
     char log_path[256];
     char csv_path[256];
 
@@ -133,6 +138,7 @@ typedef struct {
     double hann_window[WIN_SIZE];
 
     float corr_ring[CORR_WIN_SIZE];
+    int corr_head;                // Circular write index into corr_ring
     double corr_hann_window[CORR_WIN_SIZE];
 
     char source_name[128];
@@ -143,7 +149,7 @@ typedef struct {
     DxSpot spots[MAX_SPOTS];
     int spot_count;
     char last_spot_banner[96];
-    double acq_accum[NUM_BINS];      // 150 ms temporal SNR integrator for weak DX stations
+    double acq_accum[NUM_BINS];      // Temporal SNR integrator for weak DX stations
 } DecoderState;
 
 int compare_doubles(const void *a, const void *b);

@@ -7,7 +7,7 @@
 static void update_farnsworth_char_gap(StationTracker *st, double gap_ms) {
     if (!st || st->est_dot_ms <= 1.0) return;
     double min_cgap = st->est_dot_ms * 2.2;
-    double max_cgap = st->est_dot_ms * 6.2;
+    double max_cgap = st->est_dot_ms * 5.2;
     if (gap_ms < min_cgap || gap_ms > max_cgap) return;
 
     st->gap_hist[st->gap_hist_idx] = gap_ms;
@@ -20,7 +20,7 @@ static void update_farnsworth_char_gap(StationTracker *st, double gap_ms) {
         qsort(sorted, st->gap_hist_count, sizeof(double), compare_doubles);
         double med = sorted[st->gap_hist_count / 2];
         if (med < st->est_dot_ms * 3.0) med = st->est_dot_ms * 3.0;
-        if (med > st->est_dot_ms * 6.5) med = st->est_dot_ms * 6.5;
+        if (med > st->est_dot_ms * 4.5) med = st->est_dot_ms * 4.5;
         st->est_char_gap_ms = 0.75 * st->est_char_gap_ms + 0.25 * med;
     }
 }
@@ -57,8 +57,8 @@ void process_station_morse(DecoderState *state, StationTracker *st, int tone_det
             st->active_ms = 0.0;
             st->silence_ms = step_ms;
 
-	    double min_valid_dur = st->early_redecoded ? (st->est_dot_ms * 0.48) : 14.5;
-	    if (min_valid_dur < 14.5) min_valid_dur = 14.5;
+            double min_valid_dur = st->early_redecoded ? (st->est_dot_ms * 0.48) : 14.5;
+            if (min_valid_dur < 14.5) min_valid_dur = 14.5;
 
             if (raw_dur >= min_valid_dur) {
                 int use_long_win = (st->verified && st->early_redecoded && st->est_dot_ms >= 80.0);
@@ -86,10 +86,12 @@ void process_station_morse(DecoderState *state, StationTracker *st, int tone_det
                     st->early_buf_len++;
                 }
 
+                int just_redecoded = 0;
                 if (!st->early_redecoded) {
                     if ((st->early_buf_len >= 6 && gap >= st->est_dot_ms * 3.1) ||
-                        st->early_buf_len >= 22) {
+                        st->early_buf_len >= 12) {
                         redecode_early_characters(state, st);
+                        just_redecoded = 1;
                     }
                 } else {
                     if (dur < st->est_dot_ms * 1.95) {
@@ -100,22 +102,26 @@ void process_station_morse(DecoderState *state, StationTracker *st, int tone_det
                     update_farnsworth_char_gap(st, gap);
                 }
 
-                double word_gap_thresh = get_word_gap_threshold(st);
-                if (st->viterbi_len > 0 && gap >= word_gap_thresh) {
-                    flush_viterbi_window(state, st, 1);
-                } else if (st->viterbi_len >= 22 && gap >= st->est_dot_ms * 2.25) {
-                    flush_viterbi_window(state, st, 0);
-                } else if (st->viterbi_len >= 30) {
-                    flush_viterbi_window(state, st, 0);
-                }
+                // redecode_early_characters already copied early_elem_durs[0..early_buf_len-1]
+                // into viterbi_durs; only append here if we didn't just redecode this element
+                if (!just_redecoded) {
+                    double word_gap_thresh = get_word_gap_threshold(st);
+                    if (st->viterbi_len > 0 && gap >= word_gap_thresh) {
+                        flush_viterbi_window(state, st, 1);
+                    } else if (st->viterbi_len >= 22 && gap >= st->est_dot_ms * 2.25) {
+                        flush_viterbi_window(state, st, 0);
+                    } else if (st->viterbi_len >= 30) {
+                        flush_viterbi_window(state, st, 0);
+                    }
 
-                if (st->viterbi_len == 0) {
-                    st->viterbi_lead_gap_ms = gap;
-                }
-                if (st->viterbi_len < 32) {
-                    st->viterbi_durs[st->viterbi_len] = dur;
-                    st->viterbi_gaps[st->viterbi_len] = gap;
-                    st->viterbi_len++;
+                    if (st->viterbi_len == 0) {
+                        st->viterbi_lead_gap_ms = gap;
+                    }
+                    if (st->viterbi_len < 32) {
+                        st->viterbi_durs[st->viterbi_len] = dur;
+                        st->viterbi_gaps[st->viterbi_len] = gap;
+                        st->viterbi_len++;
+                    }
                 }
             }
         } else {
@@ -145,7 +151,8 @@ void process_station_morse(DecoderState *state, StationTracker *st, int tone_det
             }
         }
 
-        double timeout_ms = st->verified ? TRACKER_TIMEOUT_MS : CANDIDATE_TIMEOUT_MS;
+        double timeout_ms = st->verified ? TRACKER_TIMEOUT_MS
+                          : ((st->early_buf_len == 0) ? 220.0 : CANDIDATE_TIMEOUT_MS);
         if (st->time_since_last_tone >= timeout_ms) {
             flush_station_log(state, st);
             st->active = 0;

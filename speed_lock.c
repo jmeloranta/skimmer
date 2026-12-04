@@ -1,8 +1,14 @@
 #include "morse_internal.h"
 #include <stdlib.h>
+#include <string.h>
 
 static void estimate_bimodal_dot_speed(StationTracker *st, const double *durs, int count) {
+    if (count >= 6) {
+        durs++;
+        count--;
+    }
     if (count < 4) return;
+
     double sorted[32];
     int n = (count > 32) ? 32 : count;
     for (int i = 0; i < n; i++) sorted[i] = durs[i];
@@ -55,7 +61,7 @@ static void estimate_early_char_gap(StationTracker *st) {
     double cgaps[32];
     int ccount = 0;
     double min_cg = st->est_dot_ms * 2.2;
-    double max_cg = st->est_dot_ms * 6.2;
+    double max_cg = st->est_dot_ms * 4.5;
 
     for (int i = 1; i < st->early_buf_len; i++) {
         double g = st->early_elem_gaps[i];
@@ -71,6 +77,7 @@ static void estimate_early_char_gap(StationTracker *st) {
     if (ccount >= 1) {
         qsort(cgaps, ccount, sizeof(double), compare_doubles);
         double med = cgaps[ccount / 2];
+        if (med > st->est_dot_ms * 3.8) med = st->est_dot_ms * 3.8;
         if (med > st->est_char_gap_ms) {
             st->est_char_gap_ms = med;
         }
@@ -83,6 +90,15 @@ void redecode_early_characters(DecoderState *state, StationTracker *st) {
     estimate_bimodal_dot_speed(st, st->early_elem_durs, st->early_buf_len);
     estimate_early_char_gap(st);
 
+    if (state->debug_elements) {
+        fprintf(stderr, "[DBG TRK %02d @ %6.1f Hz | dot=%.1fms]: ",
+                st->track_id, st->kf_freq_hz, st->est_dot_ms);
+        for (int i = 0; i < st->early_buf_len; i++) {
+            fprintf(stderr, "(g=%.0f,d=%.0f) ", st->early_elem_gaps[i], st->early_elem_durs[i]);
+        }
+        fprintf(stderr, "\n");
+    }
+
     st->text_len = 0;
     st->rolling_text[0] = '\0';
     st->log_idx = 0;
@@ -93,16 +109,19 @@ void redecode_early_characters(DecoderState *state, StationTracker *st) {
     double word_gaps[32];
     int wlen = 0;
     double lead_gap = st->early_elem_gaps[0];
-    double word_gap_thresh = (st->est_char_gap_ms * 1.65 > st->est_dot_ms * 4.65)
-                             ? (st->est_char_gap_ms * 1.65)
-                             : (st->est_dot_ms * 4.65);
+    double word_gap_thresh = (st->est_char_gap_ms * 1.55 > st->est_dot_ms * 4.45)
+                             ? (st->est_char_gap_ms * 1.55)
+                             : (st->est_dot_ms * 4.45);
 
     for (int i = 0; i < st->early_buf_len; i++) {
         if (i > 0 && st->early_elem_gaps[i] >= word_gap_thresh && wlen > 0) {
             char decoded_word[64];
             viterbi_segment_elements(word_durs, word_gaps, wlen, st->est_dot_ms,
                                      lead_gap, decoded_word, sizeof(decoded_word));
-            emit_word_and_space(state, st, decoded_word, 1);
+            // Drop isolated 1-element QRN click ("E" or "T") before the opening word
+            if (!(st->log_idx == 0 && wlen == 1 && (decoded_word[0] == 'E' || decoded_word[0] == 'T'))) {
+                emit_word_and_space(state, st, decoded_word, 1);
+            }
             wlen = 0;
             lead_gap = st->early_elem_gaps[i];
         }
@@ -143,6 +162,12 @@ void flush_viterbi_window(DecoderState *state, StationTracker *st, int add_word_
     viterbi_segment_elements(st->viterbi_durs, st->viterbi_gaps, st->viterbi_len,
                              st->est_dot_ms, st->viterbi_lead_gap_ms,
                              decoded_word, sizeof(decoded_word));
+    // Drop isolated 1-element QRN click ("E" or "T") before the opening word
+    if (st->log_idx == 0 && st->viterbi_len == 1 &&
+        (decoded_word[0] == 'E' || decoded_word[0] == 'T')) {
+        st->viterbi_len = 0;
+        return;
+    }
     emit_word_and_space(state, st, decoded_word, add_word_space);
     st->viterbi_len = 0;
 }

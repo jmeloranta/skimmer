@@ -4,7 +4,8 @@
 #include <math.h>
 
 void mask_guard_band(double *mags, int center_bin) {
-    for (int g = -GUARD_BINS; g <= GUARD_BINS; g++) {
+    int g_bins = GUARD_BINS + 2; // +/- 11 bins (+/- 128.9 Hz) to cover Hann first sidelobes
+    for (int g = -g_bins; g <= g_bins; g++) {
         int idx = center_bin + g;
         if (idx >= 0 && idx < NUM_BINS) {
             mags[idx] = 0.0;
@@ -60,9 +61,10 @@ void process_fft_frame(DecoderState *state, double step_ms) {
     for (int b = 0; b < NUM_BINS; b++) {
         if (mags[b] > state->avg_noise_floor * 3.5) hot_bins++;
     }
-    if (hot_bins > (NUM_BINS * 3) / 4 && state->avg_noise_floor > 0.1 && state->consecutive_blanked < 20) {
+    if (hot_bins > (NUM_BINS * 3) / 4 && state->avg_noise_floor > 0.1 && state->consecutive_blanked < 2) {
         state->nb_blanked_frames++;
         state->consecutive_blanked++;
+        state->avg_noise_floor = (0.85 * state->avg_noise_floor) + (0.15 * instant_noise);
         for (int i = 0; i < MAX_STATIONS; i++) {
             if (state->stations[i].active) {
                 process_station_morse(state, &state->stations[i], state->stations[i].is_tone_active, step_ms);
@@ -91,7 +93,6 @@ void process_fft_frame(DecoderState *state, double step_ms) {
         int tone_detected = bayesian_tone_detect(st, corr_snr, state->squelch_snr);
         process_station_morse(state, st, tone_detected, step_ms);
 
-        mask_guard_band(residual_mags, st->anchor_bin);
         mask_guard_band(residual_mags, st->tracked_bin);
     }
 
@@ -110,7 +111,6 @@ void process_fft_frame(DecoderState *state, double step_ms) {
         process_station_morse(state, st, tone_detected, step_ms);
 
         if (st->active) {
-            mask_guard_band(residual_mags, st->anchor_bin);
             mask_guard_band(residual_mags, st->tracked_bin);
         }
     }
@@ -118,19 +118,17 @@ void process_fft_frame(DecoderState *state, double step_ms) {
     for (int b = 0; b < NUM_BINS; b++) {
         double inst_snr = mags[b] / state->avg_noise_floor;
         if (inst_snr > 12.0) inst_snr = 12.0;
-        state->acq_accum[b] = (0.85 * state->acq_accum[b]) + (0.15 * inst_snr);
+        state->acq_accum[b] = (0.55 * state->acq_accum[b]) + (0.45 * inst_snr);
     }
 
     double rel_floor = band_max_mag * 0.05;
-    for (int i = 0; i < MAX_STATIONS; i++) {
-        if (state->stations[i].active) continue;
-
+    for (int attempt = 0; attempt < MAX_STATIONS; attempt++) {
         int peak_bin = -1;
         double best_score = 0.0;
-        for (int b = 3; b < NUM_BINS - 3; b++) {
+        for (int b = 5; b < NUM_BINS - 5; b++) {
             double inst_snr = residual_mags[b] / state->avg_noise_floor;
-	    int strong_onset = (inst_snr >= 4.35 && state->acq_accum[b] >= 2.10);
-	    int weak_sustained = (inst_snr >= 3.40 && state->acq_accum[b] >= 2.35);
+            int strong_onset = (inst_snr >= 4.40 && state->acq_accum[b] >= 2.20);
+            int weak_sustained = (inst_snr >= 3.85 && state->acq_accum[b] >= 3.10);
 
             if (!strong_onset && !weak_sustained) continue;
 
@@ -139,38 +137,64 @@ void process_fft_frame(DecoderState *state, double step_ms) {
 
             double score = inst_snr;
             if (residual_mags[b] > rel_floor && score > best_score) {
-                if (residual_mags[b] > residual_mags[b - 3] * 1.35 &&
-                    residual_mags[b] > residual_mags[b + 3] * 1.35) {
+                // 20 ms Hann main lobe is 72% at +/-3 bins and 26% at +/-5 bins
+                if (residual_mags[b] > residual_mags[b - 5] * 1.45 &&
+                    residual_mags[b] > residual_mags[b + 5] * 1.45) {
                     best_score = score;
                     peak_bin = b;
                 }
             }
         }
 
-        if (peak_bin >= 0 && residual_mags[peak_bin] > (MIN_ABS_MAG * 0.45)) {
-            double cand_hz = bin_to_hz(peak_bin);
-            int too_close = 0;
-            for (int j = 0; j < MAX_STATIONS; j++) {
-                if (state->stations[j].active && fabs(cand_hz - state->stations[j].kf_freq_hz) < 135.0) {
+        if (peak_bin < 0 || residual_mags[peak_bin] <= (MIN_ABS_MAG * 0.45)) {
+            break;
+        }
+
+        double cand_hz = bin_to_hz(peak_bin);
+        int too_close = 0;
+        for (int j = 0; j < MAX_STATIONS; j++) {
+            if (!state->stations[j].active) continue;
+            if (fabs(cand_hz - state->stations[j].kf_freq_hz) < 135.0) {
+                if (!state->stations[j].verified && !state->stations[j].is_tone_active &&
+                    best_score > state->stations[j].last_frame_snr * 1.5) {
+                    state->stations[j].active = 0;
+                } else {
                     too_close = 1;
                     break;
                 }
             }
-
-            if (!too_close) {
-                init_tracker(&state->stations[i], state->next_track_id++, peak_bin, residual_mags);
-                state->stations[i].tone_hist[0] = 0;
-                state->stations[i].tone_hist[1] = 0;
-                state->stations[i].tone_hist[2] = 1;
-                state->stations[i].tone_hist[3] = 1;
-                state->stations[i].tone_hist[4] = 1;
-                state->stations[i].last_frame_snr = best_score;
-                double lead_in_ms = (WIN_SIZE * 250.0) / SAMPLE_RATE;
-                process_station_morse(state, &state->stations[i], 1, step_ms + lead_in_ms);
-            }
-            mask_guard_band(residual_mags, peak_bin);
-        } else {
-            break;
         }
+
+        if (!too_close) {
+            int slot = -1;
+            for (int s = 0; s < MAX_STATIONS; s++) {
+                if (!state->stations[s].active) {
+                    slot = s;
+                    break;
+                }
+            }
+            if (slot < 0) {
+                double worst_snr = best_score * 0.70;
+                for (int s = 0; s < MAX_STATIONS; s++) {
+                    if (!state->stations[s].verified && state->stations[s].last_frame_snr < worst_snr) {
+                        worst_snr = state->stations[s].last_frame_snr;
+                        slot = s;
+                    }
+                }
+            }
+
+            if (slot >= 0) {
+                init_tracker(&state->stations[slot], state->next_track_id++, peak_bin, residual_mags);
+                if (state->debug_elements) {
+                    fprintf(stderr, "[ACQ TRK %02d] bin=%d (%.1f Hz) inst_snr=%.2f acq=%.2f noise=%.2f\n",
+                            state->stations[slot].track_id, peak_bin, state->stations[slot].kf_freq_hz,
+                            best_score, state->acq_accum[peak_bin], state->avg_noise_floor);
+                }
+                state->stations[slot].last_frame_snr = best_score;
+                double lead_in_ms = (WIN_SIZE * 500.0) / SAMPLE_RATE;
+                process_station_morse(state, &state->stations[slot], 1, step_ms + lead_in_ms);
+            }
+        }
+        mask_guard_band(residual_mags, peak_bin);
     }
 }

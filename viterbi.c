@@ -1,133 +1,4 @@
-#include "morse_internal.h"
-#include <ctype.h>
-
-static double cw_char_prior_cost(char ch) {
-    switch (ch) {
-        case 'E': case 'T': case 'A': case 'N':
-        case 'I': case 'S': case 'R': case 'D':
-        case 'C': case 'K': case 'M': case 'O':
-        case 'W': case 'U': case 'L': case 'P':
-        case 'G': case 'B': case 'Y':
-            return 0.36;
-        case 'H': case 'V': case 'F': case 'J':
-        case 'X': case 'Z': case 'Q':
-            return 0.62;
-        default:
-            if (isdigit((unsigned char)ch)) return 0.42;
-            return 0.48;
-    }
-}
-
-static double score_viterbi_char(const double *durs, const double *gaps, int start, int len,
-                                 double dot_ms, int callsign_state, int has_slash,
-                                 int prefix_len, int suffix_len, int after_punct,
-                                 char *out_ch) {
-    if (len < 1 || len > 6) return 1e9;
-
-    char pat[8];
-    double elem_cost = 0.0;
-    double thresh_u = 2.05;
-
-    for (int k = 0; k < len; k++) {
-        double u = durs[start + k] / dot_ms;
-        if (u < thresh_u) {
-            pat[k] = '.';
-            double diff = (u - 1.0) / 0.42;
-            elem_cost += diff * diff;
-            if (len == 1 && u > 1.45) {
-                elem_cost += 0.65;
-            }
-        } else {
-            pat[k] = '-';
-            double diff = (u - 3.0) / 0.72;
-            elem_cost += diff * diff;
-        }
-
-        if (k > 0) {
-            double g_u = gaps[start + k] / dot_ms;
-            if (g_u > 2.85) return 1e9;
-            if (g_u > 1.75) {
-                double g_pen = (g_u - 1.45) / 0.85;
-                elem_cost += g_pen * g_pen;
-            }
-        }
-    }
-    pat[len] = '\0';
-
-    char ch = decode_symbol(pat);
-    if (ch == '\0') return 1e9;
-
-    double cost = elem_cost + cw_char_prior_cost(ch);
-
-    if (ch == '=' || ch == '+' || ch == '@' || ch == ',') {
-        cost += 1.45;
-    }
-    if (after_punct && isalnum((unsigned char)ch)) {
-        cost += 1.60;
-    }
-    if (len == 6 && ch == '?') {
-        cost -= (callsign_state == 1 && prefix_len >= 3) ? 1.55 : 1.15;
-    }
-    if (len == 5 && ch == '/') {
-        cost -= 0.45;
-    }
-    if (callsign_state == 0 && len == 5 && (ch == '9' || ch == '8')) {
-        cost -= 0.45;
-    }
-    if (callsign_state == 0 && start == 0 && ch == 'C') {
-        cost -= 0.55;
-    }
-    if (callsign_state == 1 && isdigit((unsigned char)ch)) {
-        if (prefix_len >= 1 && prefix_len <= 2) {
-            cost -= 0.35;
-        } else if (prefix_len >= 3) {
-            cost += 0.85;
-        }
-    }
-    if (callsign_state == 3 && !has_slash) {
-        if (isdigit((unsigned char)ch)) {
-            cost += 1.65;
-        } else if (isalpha((unsigned char)ch) && suffix_len >= 3) {
-            cost += 0.85;
-        }
-    }
-
-    *out_ch = ch;
-    return cost;
-}
-
-static void advance_callsign_state(char ch, int cur_cs, int cur_slash,
-                                   int cur_pre, int cur_suf,
-                                   int *next_cs, int *next_slash,
-                                   int *next_pre, int *next_suf,
-                                   int *next_punct) {
-    *next_cs = cur_cs;
-    *next_slash = cur_slash;
-    *next_pre = cur_pre;
-    *next_suf = cur_suf;
-    *next_punct = (ch == '?' || ch == '.' || ch == ',');
-
-    if (ch == '/') {
-        *next_slash = 1;
-        *next_cs = 0;
-        *next_pre = 0;
-        *next_suf = 0;
-    } else if (!cur_slash) {
-        if (cur_cs == 0 && isalpha((unsigned char)ch)) {
-            *next_cs = 1;
-            *next_pre = 1;
-        } else if (cur_cs == 1 && isalpha((unsigned char)ch)) {
-            *next_pre = cur_pre + 1;
-        } else if (cur_cs == 1 && isdigit((unsigned char)ch)) {
-            *next_cs = 2;
-        } else if (cur_cs == 2 && isalpha((unsigned char)ch)) {
-            *next_cs = 3;
-            *next_suf = 1;
-        } else if (cur_cs == 3 && isalpha((unsigned char)ch)) {
-            *next_suf = cur_suf + 1;
-        }
-    }
-}
+#include "viterbi_internal.h"
 
 void viterbi_segment_elements(const double *durs, const double *gaps, int n,
                               double dot_ms, double lead_gap_ms, char *out_buf, size_t out_cap) {
@@ -166,9 +37,9 @@ void viterbi_segment_elements(const double *durs, const double *gaps, int n,
         if (i > 0) {
             double g_u = boundary_gap_ms / dot_ms;
             if (g_u < 1.35) {
-                gap_cost += 2.2;
+                gap_cost += 3.1;
             } else if (g_u < 2.45) {
-                double d = (2.65 - g_u) / 0.55;
+                double d = (2.45 - g_u) / 0.62;
                 gap_cost += d * d;
             }
         }
@@ -180,6 +51,34 @@ void viterbi_segment_elements(const double *durs, const double *gaps, int n,
                                                prefix_len[i], suffix_len[i],
                                                after_punct[i], &ch);
             if (c_cost >= 1e8) continue;
+
+            // At 34+ WPM cold start, C's first (- .) can merge into one >4.6-dot pulse before Q (--.-)
+            if (i == 0 && len == 3 && ch == 'G' && durs[0] >= dot_ms * 4.6 && (i + len + 4) <= n) {
+                char second_ch = '\0';
+                double c2 = score_viterbi_char(durs, gaps, i + len, 4, dot_ms,
+                                               1, 0, 1, 0, 0, &second_ch);
+                if (second_ch == 'Q' && c2 < 1e8) {
+                    ch = 'C';
+                    c_cost -= 1.25;
+                }
+            }
+
+            if (i == 0 && len == 4 && ch == 'C' && (i + len + 4) <= n) {
+                char second_ch = '\0';
+                double c2 = score_viterbi_char(durs, gaps, i + len, 4, dot_ms,
+                                               1, 0, 1, 0, 0, &second_ch);
+                if (second_ch == 'Q' && c2 < 1e8) {
+                    c_cost -= 0.85;
+                }
+            }
+            if (i == 0 && (ch == 'F' || ch == 'G') && (i + len + 4) <= n) {
+                char second_ch = '\0';
+                double c2 = score_viterbi_char(durs, gaps, i + len, 4, dot_ms,
+                                               1, 0, 1, 0, 0, &second_ch);
+                if (second_ch == 'Q' && c2 < 1e8) {
+                    c_cost += 1.25;
+                }
+            }
 
             double total = dp[i] + gap_cost + c_cost;
             if (total < dp[i + len]) {
@@ -194,11 +93,12 @@ void viterbi_segment_elements(const double *durs, const double *gaps, int n,
             }
         }
 
-        for (int len = 2; len <= 6 && (i + len + 1) <= n; len++) {
-            for (int skip = 1; skip <= len; skip++) {
+        for (int len = 1; len <= 6 && (i + len + 1) <= n; len++) {
+            for (int skip = 0; skip <= len; skip++) {
                 double blip_u = durs[i + skip] / dot_ms;
                 double max_blip = 0.85;
-                if (len == 6 && skip == 6) max_blip = 1.35;
+                if (skip == 0) max_blip = 0.72;
+                else if (len == 6) max_blip = 1.65;
                 else if (cs_state[i] == 3 && suffix_len[i] >= 1) max_blip = 1.65;
                 if (blip_u >= max_blip) continue;
 
@@ -209,7 +109,7 @@ void viterbi_segment_elements(const double *durs, const double *gaps, int n,
                     if (k == skip) continue;
                     sub_durs[m] = durs[i + k];
                     if (m == 0) {
-                        sub_gaps[m] = gaps[i];
+                        sub_gaps[m] = (skip == 0) ? gaps[i + 1] : gaps[i];
                     } else if (k == skip + 1) {
                         double raw_comb = gaps[i + skip] + durs[i + skip] + gaps[i + skip + 1];
                         sub_gaps[m] = (raw_comb > dot_ms * 1.35) ? (dot_ms * 1.35) : raw_comb;
@@ -226,11 +126,15 @@ void viterbi_segment_elements(const double *durs, const double *gaps, int n,
                                                    after_punct[i], &ch);
                 if (c_cost >= 1e8) continue;
 
-                double skip_pen = (len == 6 && skip == 6)
-                                  ? (1.05 + blip_u * 0.25)
-                                  : ((cs_state[i] == 3 && suffix_len[i] >= 1)
-                                     ? (1.10 + blip_u * 0.20)
-                                     : (1.45 + blip_u * 0.30));
+                double skip_pen = (len == 6 && ch == '?')
+                                  ? (0.35 + blip_u * 0.20)
+                                  : ((len == 6 && skip == 6)
+                                     ? (1.05 + blip_u * 0.25)
+                                     : ((cs_state[i] == 3 && suffix_len[i] == 1 && ch == 'W')
+                                        ? (0.35 + blip_u * 0.15)
+                                        : ((cs_state[i] == 3 && suffix_len[i] >= 1)
+                                           ? (1.15 + blip_u * 0.20)
+                                           : (1.45 + blip_u * 0.30))));
                 double total = dp[i] + gap_cost + c_cost + skip_pen;
                 if (total < dp[i + len + 1]) {
                     dp[i + len + 1] = total;
