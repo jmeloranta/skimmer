@@ -2,7 +2,7 @@ CC = gcc
 CFLAGS = -Wall -Wextra -O2 -std=c11
 LDFLAGS = -lm -lpthread -ldl
 
-OBJS = main.o fft.o dsp.o tracker.o correlator.o morse.o morse_table.o speed_lock.o viterbi.o viterbi_score.o calldb.o spots.o ui.o
+OBJS = main.o fft.o dsp.o tracker.o correlator.o morse.o morse_table.o speed_lock.o viterbi.o viterbi_score.o calldb.o spots.o audio.o ui.o
 TARGET = skimmer
 TESTS = gen_test1 gen_test2 gen_test3 gen_test4 gen_test5 gen_test6
 
