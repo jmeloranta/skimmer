@@ -27,7 +27,8 @@ int compare_doubles(const void *a, const void *b) {
 static void print_usage(const char *prog) {
     printf("Usage: %s [options] [input.wav]\n", prog);
     printf("Options:\n");
-    printf("  -s, --squelch <snr>   Set detection SNR threshold (default: 3.8)\n");
+    printf("  -s, --squelch <snr>   Set base detection SNR threshold (default: 3.8)\n");
+    printf("      --no-auto         Disable dynamic auto-squelch on startup\n");
     printf("  -f, --freq <khz>      Set USB VFO dial frequency in kHz (e.g., 7030.0)\n");
     printf("  -d, --db <file>       Set callsign database path (default: MASTER.SCP)\n");
     printf("      --strict-db       Only emit DX spots found in callsign database\n");
@@ -50,6 +51,9 @@ int main(int argc, char **argv) {
 
     state->next_track_id = 1;
     state->squelch_snr = 3.8;
+    state->dyn_squelch_offset = 0.0;
+    state->auto_squelch = 1;
+    state->peak_dbfs = -60.0;
     state->dial_khz = 0.0;
     state->quiet_mode = 0;
     state->debug_elements = 0;
@@ -64,6 +68,8 @@ int main(int argc, char **argv) {
         if ((strcmp(argv[i], "-s") == 0 || strcmp(argv[i], "--squelch") == 0) && i + 1 < argc) {
             state->squelch_snr = atof(argv[++i]);
             if (state->squelch_snr < 2.0) state->squelch_snr = 2.0;
+        } else if (strcmp(argv[i], "--no-auto") == 0) {
+            state->auto_squelch = 0;
         } else if ((strcmp(argv[i], "-f") == 0 || strcmp(argv[i], "--freq") == 0) && i + 1 < argc) {
             state->dial_khz = atof(argv[++i]);
         } else if ((strcmp(argv[i], "-d") == 0 || strcmp(argv[i], "--db") == 0) && i + 1 < argc) {

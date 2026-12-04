@@ -50,10 +50,13 @@ void process_fft_frame(DecoderState *state, double step_ms) {
         }
     }
 
-    double instant_noise = estimate_band_noise(mags);
+    double instant_noise = estimate_band_noise(mags, NULL);
     if (state->avg_noise_floor == 0.0) {
         state->avg_noise_floor = instant_noise;
     }
+
+    double effective_sql = state->squelch_snr + (state->auto_squelch ? state->dyn_squelch_offset : 0.0);
+    if (effective_sql > 15.0) effective_sql = 15.0;
 
     double dt_s = step_ms / 1000.0;
 
@@ -90,7 +93,7 @@ void process_fft_frame(DecoderState *state, double step_ms) {
         }
         double corr_snr = eval_station_correlator_snr(state, st, dt_s);
         st->last_frame_snr = corr_snr;
-        int tone_detected = bayesian_tone_detect(st, corr_snr, state->squelch_snr);
+        int tone_detected = bayesian_tone_detect(st, corr_snr, effective_sql);
         process_station_morse(state, st, tone_detected, step_ms);
 
         mask_guard_band(residual_mags, st->tracked_bin);
@@ -107,13 +110,23 @@ void process_fft_frame(DecoderState *state, double step_ms) {
         }
         double corr_snr = eval_station_correlator_snr(state, st, dt_s);
         st->last_frame_snr = corr_snr;
-        int tone_detected = bayesian_tone_detect(st, corr_snr, state->squelch_snr);
+        int tone_detected = bayesian_tone_detect(st, corr_snr, effective_sql);
         process_station_morse(state, st, tone_detected, step_ms);
 
         if (st->active) {
             mask_guard_band(residual_mags, st->tracked_bin);
         }
     }
+
+    // Measure noise spread on residual_mags (with active CW stations masked out)
+    // and smooth with a ~2.5s time constant (0.998 / 0.002 at 200 Hz frame rate)
+    double res_p75 = 0.0;
+    double res_noise = estimate_band_noise(residual_mags, &res_p75);
+    double roughness = res_p75 / res_noise;
+    double target_offset = (roughness - 1.60) * 1.4;
+    if (target_offset < 0.0) target_offset = 0.0;
+    if (target_offset > 3.5) target_offset = 3.5;
+    state->dyn_squelch_offset = (0.998 * state->dyn_squelch_offset) + (0.002 * target_offset);
 
     for (int b = 0; b < NUM_BINS; b++) {
         double inst_snr = mags[b] / state->avg_noise_floor;
@@ -122,7 +135,7 @@ void process_fft_frame(DecoderState *state, double step_ms) {
     }
 
     double rel_floor = band_max_mag * 0.05;
-    double sql_scale = state->squelch_snr / 3.8;
+    double sql_scale = effective_sql / 3.8;
     for (int attempt = 0; attempt < MAX_STATIONS; attempt++) {
         int peak_bin = -1;
         double best_score = 0.0;

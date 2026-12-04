@@ -4,7 +4,7 @@
 #include "skimmer.h"
 
 void fft_radix2(double *real, double *imag, int n);
-double estimate_band_noise(const double *mags);
+double estimate_band_noise(const double *mags, double *out_p75);
 double bin_to_hz(int rel_bin);
 int hz_to_bin(double hz);
 double interpolate_subbin_hz(const double *mags, int peak_bin);

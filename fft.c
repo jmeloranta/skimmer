@@ -46,12 +46,17 @@ void fft_radix2(double *real, double *imag, int n) {
     }
 }
 
-double estimate_band_noise(const double *mags) {
+double estimate_band_noise(const double *mags, double *out_p75) {
     double sorted[NUM_BINS];
     memcpy(sorted, mags, NUM_BINS * sizeof(double));
     qsort(sorted, NUM_BINS, sizeof(double), compare_doubles);
     double noise = sorted[NUM_BINS / 2];
-    return (noise < 1e-6) ? 1e-6 : noise;
+    if (noise < 1e-6) noise = 1e-6;
+    if (out_p75) {
+        double p75 = sorted[(NUM_BINS * 3) / 4];
+        *out_p75 = (p75 < noise) ? noise : p75;
+    }
+    return noise;
 }
 
 double bin_to_hz(int rel_bin) {

@@ -12,9 +12,9 @@
 #define HOP_SIZE             240       // 240 samples = 5.0 ms step (200 Hz frame rate)
 #define BIN_HZ               ((double)SAMPLE_RATE / FFT_SIZE) // 11.71875 Hz
 
-#define MIN_BIN              25        // ~293.0 Hz
-#define MAX_BIN              256       // 3000.0 Hz
-#define NUM_BINS             (MAX_BIN - MIN_BIN + 1) // 232 active bins
+#define MIN_BIN              4         // ~46.9 Hz
+#define MAX_BIN              427       // ~5003.9 Hz
+#define NUM_BINS             (MAX_BIN - MIN_BIN + 1) // 424 active bins
 
 #define INPUT_SCALE          1.0f      // Scale factor for live mic/radio input
 #define MIN_ABS_MAG          1.1       // Minimum raw FFT magnitude floor to reject dead-air noise
@@ -121,6 +121,8 @@ typedef struct {
     double display_spectrum[NUM_BINS];
 
     double squelch_snr;
+    double dyn_squelch_offset;    // Dynamic offset added when auto_squelch is enabled
+    int auto_squelch;             // 1 = automatically raise squelch during high band QRN
     double dial_khz;              // Optional USB VFO dial frequency in kHz (0.0 = audio Hz mode)
     int quiet_mode;               // 1 = headless mode (no ANSI TUI output)
     int debug_elements;           // 1 = print early element timings on speed lock
@@ -130,6 +132,8 @@ typedef struct {
     char csv_path[256];
 
     double running_rms;
+    double peak_dbfs;             // Smoothed peak audio input level in dBFS
+    int clip_hold_frames;         // Hold timer for CLIP indicator when |sample| >= 0.985
     unsigned long nb_blanked_frames;
     int consecutive_blanked;
 

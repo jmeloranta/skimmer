@@ -103,6 +103,8 @@ void handle_keypress(DecoderState *state, int key, int *running) {
                 state->stations[i].rolling_text[0] = '\0';
             }
         }
+    } else if (key == 'a' || key == 'A') {
+        state->auto_squelch = !state->auto_squelch;
     } else if (key == '+' || key == '=') {
         state->squelch_snr += 0.3;
         if (state->squelch_snr > 15.0) state->squelch_snr = 15.0;
@@ -171,9 +173,33 @@ void render_dashboard(const DecoderState *state) {
     int sorted_idx[MAX_STATIONS];
     int active_count = get_sorted_verified_stations(state, sorted_idx);
 
+    double disp_sql = state->squelch_snr + (state->auto_squelch ? state->dyn_squelch_offset : 0.0);
+    if (disp_sql > 15.0) disp_sql = 15.0;
+
+    // 10-segment input level bar covering -60 dBFS to 0 dBFS
+    double lvl_db = state->peak_dbfs;
+    if (lvl_db < -60.0) lvl_db = -60.0;
+    if (lvl_db > 0.0) lvl_db = 0.0;
+    int filled = (int)(((lvl_db + 60.0) / 60.0) * 10.0 + 0.5);
+    if (filled < 0) filled = 0;
+    if (filled > 10) filled = 10;
+
+    char meter_bar[11];
+    for (int m = 0; m < 10; m++) {
+        meter_bar[m] = (m < filled) ? '#' : '-';
+    }
+    meter_bar[10] = '\0';
+
+    const char *lvl_color = "\033[1;32m"; // Green: sweet spot (-48 to -2 dBFS)
+    if (state->clip_hold_frames > 0 || lvl_db >= -1.0) {
+        lvl_color = "\033[1;31m";         // Red: clipping / too hot
+    } else if (lvl_db < -48.0) {
+        lvl_color = "\033[1;33m";         // Yellow: too quiet
+    }
+
     printf("\033[1;36m========================================================================================\033[0m\033[K\n");
-    printf(" \033[1;37mMULTI-CHANNEL CW SKIMMER\033[0m  |  Src: \033[1;33m%-18s\033[0m  |  Tracks: \033[1;32m%d/%d\033[0m  |  SQL: \033[1;35m%.1f\033[0m\033[K\n",
-           state->source_name, active_count, MAX_STATIONS, state->squelch_snr);
+    printf(" \033[1;37mCW SKIMMER\033[0m | Src: \033[1;33m%-15.15s\033[0m | In: %s[%s]%3.0fdB\033[0m | Trk: \033[1;32m%d/%d\033[0m | SQL: \033[1;35m%.1f(%s)\033[0m\033[K\n",
+           state->source_name, lvl_color, meter_bar, lvl_db, active_count, MAX_STATIONS, disp_sql, state->auto_squelch ? "AUTO" : "MAN");
     printf("\033[1;36m========================================================================================\033[0m\033[K\n");
 
     double peak = state->avg_noise_floor * 8.0;
@@ -182,7 +208,7 @@ void render_dashboard(const DecoderState *state) {
     }
     if (peak < 1.0) peak = 1.0;
 
-    printf(" \033[0;37m300Hz\033[0m ");
+    printf(" \033[0;37m50Hz\033[0m  ");
     for (int col = 0; col < SPEC_COLS; col++) {
         int b0 = (col * NUM_BINS) / SPEC_COLS;
         int b1 = ((col + 1) * NUM_BINS) / SPEC_COLS;
@@ -203,7 +229,7 @@ void render_dashboard(const DecoderState *state) {
         else if (lvl >= 5) printf("\033[1;33m%s\033[0m", BLOCKS[lvl]);
         else printf("\033[0;36m%s\033[0m", BLOCKS[lvl]);
     }
-    printf(" \033[0;37m3000Hz\033[0m\033[K\n");
+    printf(" \033[0;37m5000Hz\033[0m\033[K\n");
     printf("\033[0;36m----------------------------------------------------------------------------------------\033[0m\033[K\n");
 
     for (int i = 0; i < active_count; i++) {
@@ -234,7 +260,7 @@ void render_dashboard(const DecoderState *state) {
 
     printf("\033[0;36m----------------------------------------------------------------------------------------\033[0m\033[K\n");
     printf(" \033[1;32mLast Spot:\033[0m \033[1;37m%-74s\033[0m\033[K\n", state->last_spot_banner);
-    printf(" \033[0;37mControls: [1-8] Drop Track  [+/-] Squelch  [C] Clear Text  [Q/Enter] Quit  | NB: %lu\033[0m\033[K\n",
+    printf(" \033[0;37mControls: [1-8] Drop Track  [+/-] Squelch  [A] Auto/Man  [C] Clear Text  [Q/Enter] Quit  | NB: %lu\033[0m\033[K\n",
            state->nb_blanked_frames);
     fflush(stdout);
 }

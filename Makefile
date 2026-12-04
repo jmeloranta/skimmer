@@ -1,8 +1,9 @@
 CC = gcc
-CFLAGS = -Wall -Wextra -O2 -std=c11
+CFLAGS = -Wall -Wextra -O2 -std=c11 -MMD -MP
 LDFLAGS = -lm -lpthread -ldl
 
 OBJS = main.o fft.o dsp.o tracker.o correlator.o morse.o morse_table.o speed_lock.o viterbi.o viterbi_score.o calldb.o spots.o audio.o ui.o
+DEPS = $(OBJS:.o=.d)
 TARGET = skimmer
 TESTS = gen_test1 gen_test2 gen_test3 gen_test4 gen_test5 gen_test6
 
@@ -17,6 +18,8 @@ gen_test%: gen_test%.c
 
 %.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@
+
+-include $(DEPS)
 
 tests: $(TARGET) $(TESTS)
 	./gen_test1
@@ -33,6 +36,6 @@ tests: $(TARGET) $(TESTS)
 	./$(TARGET) -q test_track6.wav
 
 clean:
-	rm -f $(OBJS) $(TARGET) $(TESTS) *.wav *~
+	rm -f $(OBJS) $(DEPS) $(TARGET) $(TESTS) *.wav *~
 
 .PHONY: all tests clean

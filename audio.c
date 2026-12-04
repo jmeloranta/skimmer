@@ -20,12 +20,27 @@ static void process_audio_chunk(DecoderState *state, const float *samples, ma_ui
         state->sample_ring[state->ring_fill++] = s;
         if (state->ring_fill == WIN_SIZE) {
             double sum_sq = 0.0;
+            double max_abs = 0.0;
             for (int k = 0; k < WIN_SIZE; k++) {
-                double v = state->sample_ring[k];
+                double v = fabs((double)state->sample_ring[k]);
                 sum_sq += v * v;
+                if (v > max_abs) max_abs = v;
             }
             double rms = sqrt(sum_sq / WIN_SIZE);
             state->running_rms = (0.85 * state->running_rms) + (0.15 * rms);
+
+            double inst_dbfs = (max_abs > 1e-5) ? (20.0 * log10(max_abs)) : -100.0;
+            if (inst_dbfs > state->peak_dbfs) {
+                state->peak_dbfs = (0.40 * state->peak_dbfs) + (0.60 * inst_dbfs);
+            } else {
+                state->peak_dbfs = (0.94 * state->peak_dbfs) + (0.06 * inst_dbfs);
+            }
+
+            if (max_abs >= 0.985) {
+                state->clip_hold_frames = 40;
+            } else if (state->clip_hold_frames > 0) {
+                state->clip_hold_frames--;
+            }
 
             ma_mutex_lock(&state->state_mutex);
             process_fft_frame(state, step_ms);
@@ -101,6 +116,10 @@ static int select_capture_device(ma_context *context, ma_device_info **ppCapture
     char line[64];
     *selected_idx = -1;
     if (fgets(line, sizeof(line), stdin) != NULL) {
+        if (strchr(line, '\n') == NULL) {
+            int ch;
+            while ((ch = getchar()) != '\n' && ch != EOF) {}
+        }
         char *endptr = NULL;
         long val = strtol(line, &endptr, 10);
         if (endptr != line && val >= 0 && (ma_uint32)val < *pCaptureCount) {
@@ -124,6 +143,7 @@ int run_wav_playback(DecoderState *state, const char *wav_path, volatile sig_ato
 
     if (!state->quiet_mode) {
         enable_ansi_terminal();
+        while (poll_keypress() != -1) {}
         printf("\033[2J\033[?25l");
         fflush(stdout);
     }
@@ -142,7 +162,9 @@ int run_wav_playback(DecoderState *state, const char *wav_path, volatile sig_ato
             process_audio_chunk(state, chunk, (ma_uint32)frames_read, step_ms);
             frame_counter++;
             if (!state->quiet_mode && (frame_counter % 3 == 0)) {
+                ma_mutex_lock(&state->state_mutex);
                 render_dashboard(state);
+                ma_mutex_unlock(&state->state_mutex);
                 usleep(12000);
             }
         }
@@ -158,7 +180,9 @@ int run_wav_playback(DecoderState *state, const char *wav_path, volatile sig_ato
 
     atomic_store(&state->playback_finished, 1);
     if (!state->quiet_mode) {
+        ma_mutex_lock(&state->state_mutex);
         render_dashboard(state);
+        ma_mutex_unlock(&state->state_mutex);
     }
 
     ma_decoder_uninit(&decoder);
@@ -187,7 +211,7 @@ int run_live_capture(DecoderState *state, volatile sig_atomic_t *keep_running) {
     if (selected_idx >= 0) {
         dev_cfg.capture.pDeviceID = &pCaptureInfos[selected_idx].id;
         snprintf(state->source_name, sizeof(state->source_name), "%.*s",
-		 (int)(sizeof(state->source_name) - 1), pCaptureInfos[selected_idx].name);
+                 (int)(sizeof(state->source_name) - 1), pCaptureInfos[selected_idx].name);
     } else {
         snprintf(state->source_name, sizeof(state->source_name), "DEFAULT MIC/RADIO");
     }
@@ -208,6 +232,7 @@ int run_live_capture(DecoderState *state, volatile sig_atomic_t *keep_running) {
 
     if (!state->quiet_mode) {
         enable_ansi_terminal();
+        while (poll_keypress() != -1) {}
         printf("\033[2J\033[?25l");
         fflush(stdout);
     }
@@ -217,7 +242,9 @@ int run_live_capture(DecoderState *state, volatile sig_atomic_t *keep_running) {
         if (!*keep_running) break;
 
         if (!state->quiet_mode) {
+            ma_mutex_lock(&state->state_mutex);
             render_dashboard(state);
+            ma_mutex_unlock(&state->state_mutex);
         }
         usleep(65000);
     }
