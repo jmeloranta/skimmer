@@ -1,0 +1,151 @@
+#ifndef SKIMMER_H
+#define SKIMMER_H
+
+#include <stdio.h>
+#include <stdatomic.h>
+#include "miniaudio.h"
+
+#define SAMPLE_RATE          8000     // 4 kHz Nyquist
+#define WIN_SIZE             160      // 160-sample Hann window (20 ms fast onset)
+#define CORR_WIN_SIZE        320      // 320-sample Hann window (40 ms narrowband matched filter)
+#define FFT_SIZE             512      // Zero-padded to 512 points (15.625 Hz/bin)
+#define HOP_SIZE             40       // 40 samples = 5 ms step (75% overlap)
+#define BIN_HZ               ((double)SAMPLE_RATE / FFT_SIZE) // 15.625 Hz
+
+#define MIN_BIN              19       // ~296.9 Hz
+#define MAX_BIN              192      // 3000.0 Hz
+#define NUM_BINS             (MAX_BIN - MIN_BIN + 1) // 174 active bins
+
+#define INPUT_SCALE          0.32f    // Linear headroom scaling (zero inter-station pumping)
+#define MIN_ABS_MAG          1.1      // Minimum raw FFT magnitude floor
+#define MAX_STATIONS         8        // Up to 8 simultaneous Morse stations
+#define MAX_SPOTS            32       // Local ring buffer of deduplicated DX spots
+#define GUARD_BINS           7        // +/- 7 bins (+/- 109.4 Hz) Hann main-lobe exclusion zone
+#define TRACKER_TIMEOUT_MS   6500.0   // Hold track across deep QSB fades (6.5s)
+#define CANDIDATE_TIMEOUT_MS 1200.0   // Survive at least one word space before expiring (1.2s)
+
+#define SPEC_COLS            64
+#define TEXT_VIEW_LEN        52
+#define ELEM_HIST_LEN        8
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+typedef struct {
+    char callsign[16];
+    char mode_tag[12];
+    char time_str[16];
+    double freq_hz;
+    int wpm;
+    int snr_db;
+} DxSpot;
+
+typedef struct {
+    int active;
+    int verified;                 // 1 once >= 3 valid elements confirmed
+    int valid_elements;
+    int track_id;                 // Persistent track ID for logging
+
+    int anchor_bin;               // Initial bin center (+/- 4 bin lock window)
+    int tracked_bin;              // Current MAP bin
+    double freq_belief[NUM_BINS]; // 1D Bayesian grid within channel window
+
+    // 2-State Kalman Filter (Frequency + Drift Velocity)
+    double kf_freq_hz;
+    double kf_drift_hz_s;
+    double kf_p00, kf_p01, kf_p10, kf_p11;
+
+    // Coherent Complex Correlator Phase & AFC History
+    double iq_phase;
+    double prev_iq_i;
+    double prev_iq_q;
+    int    has_prev_iq;
+
+    // Dual-Envelope QSB Slicer + QRM Collision Guard
+    double env_high;              // Key-down peak envelope (rides down QSB fades)
+    double env_low;               // Key-up local noise floor inside channel
+    int    env_hold_frames;       // Key-down hang timer to prevent collapse across char gaps
+    int    tone_hist[5];          // Adaptive 3/5-frame median debouncer against QSB dips & clicks
+    int    qrm_collision;         // 1 when adjacent verified QRM detected within +/- 200 Hz
+
+    // Recursive Bayesian Tone Detector
+    double p_tone;
+    int is_tone_active;
+
+    // Adaptive WPM & Farnsworth Timing
+    double est_dot_ms;
+    double est_char_gap_ms;
+    double dot_hist[ELEM_HIST_LEN];
+    int dot_hist_count;
+    int dot_hist_idx;
+    double gap_hist[ELEM_HIST_LEN];
+    int gap_hist_count;
+    int gap_hist_idx;
+
+    double active_ms;
+    double silence_ms;
+    double time_since_last_tone;
+
+    char current_symbol[16];
+    int sym_idx;
+
+    char rolling_text[TEXT_VIEW_LEN + 1];
+    int text_len;
+
+    char log_buf[128];
+    int log_idx;
+
+    // Viterbi Sequence Segmenter & Bimodal Speed-Lock Buffer
+    double viterbi_durs[32];
+    double viterbi_gaps[32];
+    int    viterbi_len;
+    double viterbi_lead_gap_ms;
+    double pending_gap_ms;
+
+    double early_elem_durs[32];
+    double early_elem_gaps[32];
+    int    early_buf_len;
+    int    early_redecoded;
+
+    double last_frame_snr;
+} StationTracker;
+
+typedef struct {
+    ma_mutex state_mutex;
+    StationTracker stations[MAX_STATIONS];
+    int next_track_id;
+    double avg_noise_floor;
+    double display_spectrum[NUM_BINS];
+
+    double squelch_snr;
+    double dial_khz;              // Optional USB VFO dial frequency in kHz (0.0 = audio Hz mode)
+    int quiet_mode;               // 1 = headless mode (no ANSI TUI output)
+    char log_path[256];
+    char csv_path[256];
+
+    double running_rms;
+    unsigned long nb_blanked_frames;
+    int consecutive_blanked;
+
+    float sample_ring[WIN_SIZE];
+    int ring_fill;
+    double hann_window[WIN_SIZE];
+
+    float corr_ring[CORR_WIN_SIZE];
+    double corr_hann_window[CORR_WIN_SIZE];
+
+    char source_name[128];
+    int is_wav_mode;
+    atomic_int playback_finished;
+    FILE *log_file;
+    FILE *spot_file;
+    DxSpot spots[MAX_SPOTS];
+    int spot_count;
+    char last_spot_banner[96];
+    double acq_accum[NUM_BINS];      // 150 ms temporal SNR integrator for weak DX stations
+} DecoderState;
+
+int compare_doubles(const void *a, const void *b);
+
+#endif // SKIMMER_H
