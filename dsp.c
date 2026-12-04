@@ -122,13 +122,14 @@ void process_fft_frame(DecoderState *state, double step_ms) {
     }
 
     double rel_floor = band_max_mag * 0.05;
+    double sql_scale = state->squelch_snr / 3.8;
     for (int attempt = 0; attempt < MAX_STATIONS; attempt++) {
         int peak_bin = -1;
         double best_score = 0.0;
         for (int b = 5; b < NUM_BINS - 5; b++) {
             double inst_snr = residual_mags[b] / state->avg_noise_floor;
-            int strong_onset = (inst_snr >= 4.40 && state->acq_accum[b] >= 2.20);
-            int weak_sustained = (inst_snr >= 3.85 && state->acq_accum[b] >= 3.10);
+            int strong_onset = (inst_snr >= (4.40 * sql_scale) && state->acq_accum[b] >= (2.20 * sql_scale));
+            int weak_sustained = (inst_snr >= (3.85 * sql_scale) && state->acq_accum[b] >= (3.10 * sql_scale));
 
             if (!strong_onset && !weak_sustained) continue;
 

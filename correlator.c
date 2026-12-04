@@ -119,7 +119,7 @@ double eval_station_correlator_snr(const DecoderState *state, StationTracker *st
     double contrast = st->env_high / st->env_low;
     if (contrast > 5.5 && mag > st->env_low * 2.2 && mag > min_mag_gate) {
         double slicer = sqrt(st->env_high * st->env_low);
-        double qsb_snr = (mag / slicer) * state->squelch_snr;
+        double qsb_snr = (mag / slicer) * 3.8;
         return (local_snr > qsb_snr) ? local_snr : qsb_snr;
     }
 
