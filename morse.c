@@ -57,8 +57,8 @@ void process_station_morse(DecoderState *state, StationTracker *st, int tone_det
             st->active_ms = 0.0;
             st->silence_ms = step_ms;
 
-            double min_valid_dur = st->early_redecoded ? (st->est_dot_ms * 0.48) : 14.5;
-            if (min_valid_dur < 14.5) min_valid_dur = 14.5;
+            double min_valid_dur = st->early_redecoded ? (st->est_dot_ms * 0.48) : 20.0;
+            if (min_valid_dur < 20.0) min_valid_dur = 20.0;
 
             if (raw_dur >= min_valid_dur) {
                 int use_long_win = (st->verified && st->early_redecoded && st->est_dot_ms >= 80.0);
@@ -73,7 +73,7 @@ void process_station_morse(DecoderState *state, StationTracker *st, int tone_det
                 stretch *= snr_scale;
 
                 double dur = raw_dur - stretch;
-                if (dur < 12.0) dur = 12.0;
+                if (dur < 14.0) dur = 14.0;
 
                 if (st->sym_idx < (int)sizeof(st->current_symbol) - 1) {
                     st->current_symbol[st->sym_idx++] = bayesian_classify_element(st, dur);
@@ -102,8 +102,6 @@ void process_station_morse(DecoderState *state, StationTracker *st, int tone_det
                     update_farnsworth_char_gap(st, gap);
                 }
 
-                // redecode_early_characters already copied early_elem_durs[0..early_buf_len-1]
-                // into viterbi_durs; only append here if we didn't just redecode this element
                 if (!just_redecoded) {
                     double word_gap_thresh = get_word_gap_threshold(st);
                     if (st->viterbi_len > 0 && gap >= word_gap_thresh) {

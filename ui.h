@@ -2,11 +2,8 @@
 #define UI_H
 
 #include "skimmer.h"
+#include "audio.h"
 
-void enable_ansi_terminal(void);
-int poll_keypress(void);
-void handle_keypress(DecoderState *state, int key, int *running);
-int get_sorted_verified_stations(const DecoderState *state, int *sorted_idx);
-void render_dashboard(const DecoderState *state);
+int run_gtk_ui(DecoderState *state, AudioSession *session);
 
 #endif // UI_H

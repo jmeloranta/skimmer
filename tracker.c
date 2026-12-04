@@ -90,7 +90,7 @@ void update_station_frequency(StationTracker *st, const double *masked_mags, dou
 
     for (int b = win_lo; b <= win_hi; b++) {
         double snr = masked_mags[b] / noise_floor;
-        double likelihood = (masked_mags[b] > MIN_ABS_MAG && snr > 3.0) ? exp((snr - 3.0) * 0.55) : 1.0;
+        double likelihood = (masked_mags[b] > MIN_ABS_MAG && snr > 3.3) ? exp((snr - 3.3) * 0.55) : 1.0;
         st->freq_belief[b] = prior[b] * likelihood;
         sum_post += st->freq_belief[b];
     }
@@ -128,7 +128,7 @@ void update_station_frequency(StationTracker *st, const double *masked_mags, dou
     }
     double raw_snr = (peak_energy > MIN_ABS_MAG) ? (peak_energy / noise_floor) : 0.0;
     *out_eff_snr = raw_snr;
-    if (!st->verified && raw_snr > 4.2) {
+    if (!st->verified && raw_snr > 4.6) {
         double z_hz = interpolate_subbin_hz(masked_mags, local_peak_bin);
         kalman_update_freq(st, z_hz, dt_s);
     } else {

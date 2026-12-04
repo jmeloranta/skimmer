@@ -50,7 +50,14 @@ void viterbi_segment_elements(const double *durs, const double *gaps, int n,
                                                cs_state[i], slash_state[i],
                                                prefix_len[i], suffix_len[i],
                                                after_punct[i], &ch);
-            if (c_cost >= 1e8) continue;
+            if (c_cost >= 1e8) {
+                if (len <= 5) {
+                    ch = '?';
+                    c_cost = 7.5 + (len * 0.8);
+                } else {
+                    continue;
+                }
+            }
 
             // At 34+ WPM cold start, C's first (- .) can merge into one >4.6-dot pulse before Q (--.-)
             if (i == 0 && len == 3 && ch == 'G' && durs[0] >= dot_ms * 4.6 && (i + len + 4) <= n) {
@@ -148,15 +155,6 @@ void viterbi_segment_elements(const double *durs, const double *gaps, int n,
                 }
             }
         }
-    }
-
-    if (dp[n] >= 1e8) {
-        size_t pos = 0;
-        for (int i = 0; i < n && pos + 1 < out_cap; i++) {
-            out_buf[pos++] = (durs[i] < dot_ms * 2.05) ? 'E' : 'T';
-        }
-        out_buf[pos] = '\0';
-        return;
     }
 
     char rev[36];

@@ -1,6 +1,7 @@
 #define _DEFAULT_SOURCE
 #include "skimmer.h"
 #include "audio.h"
+#include "ui.h"
 #include "morse.h"
 #include "calldb.h"
 
@@ -34,7 +35,7 @@ static void print_usage(const char *prog) {
     printf("      --strict-db       Only emit DX spots found in callsign database\n");
     printf("  -l, --log <file>      Set decoded text log file (default: cw_skimmer_log.txt)\n");
     printf("  -c, --csv <file>      Set DX spot CSV log file (default: cw_spots.csv)\n");
-    printf("  -q, --quiet           Headless mode (no TUI, print spots/decodes to stdout)\n");
+    printf("  -q, --quiet           Headless mode (no GUI, print spots/decodes to stdout)\n");
     printf("      --debug-elements  Print early element timings on speed lock (stderr)\n");
     printf("  -h, --help            Show this help message\n");
 }
@@ -126,9 +127,18 @@ int main(int argc, char **argv) {
         fflush(state->log_file);
     }
 
-    int ok = (wav_path != NULL)
-        ? run_wav_playback(state, wav_path, &keep_running)
-        : run_live_capture(state, &keep_running);
+    int ok = 0;
+    if (state->quiet_mode) {
+        ok = (wav_path != NULL)
+            ? run_wav_playback_quiet(state, wav_path, &keep_running)
+            : run_live_capture_quiet(state, &keep_running);
+    } else {
+        AudioSession *sess = audio_session_create(state, wav_path);
+        if (sess) {
+            ok = run_gtk_ui(state, sess);
+            audio_session_destroy(sess);
+        }
+    }
 
     ma_mutex_lock(&state->state_mutex);
     for (int i = 0; i < MAX_STATIONS; i++) {
@@ -138,9 +148,6 @@ int main(int argc, char **argv) {
     }
     ma_mutex_unlock(&state->state_mutex);
 
-    if (!state->quiet_mode) {
-        printf("\033[?25h\033[0m\n");
-    }
     if (state->log_file) fclose(state->log_file);
     if (state->spot_file) fclose(state->spot_file);
     ma_mutex_uninit(&state->state_mutex);

@@ -10,8 +10,13 @@ static void estimate_bimodal_dot_speed(StationTracker *st, const double *durs, i
     if (count < 4) return;
 
     double sorted[32];
-    int n = (count > 32) ? 32 : count;
-    for (int i = 0; i < n; i++) sorted[i] = durs[i];
+    int n = 0;
+    for (int i = 0; i < count && n < 32; i++) {
+        if (durs[i] >= 22.0) {
+            sorted[n++] = durs[i];
+        }
+    }
+    if (n < 4) return;
     qsort(sorted, n, sizeof(double), compare_doubles);
 
     double best_score = 1e18;
@@ -26,7 +31,7 @@ static void estimate_bimodal_dot_speed(StationTracker *st, const double *durs, i
 
         if (mean_d < 24.0 || mean_d > 130.0) continue;
         double ratio = mean_a / mean_d;
-        if (ratio < 2.1 || ratio > 4.4) continue;
+        if (ratio < 1.85 || ratio > 5.2) continue;
 
         double var = 0.0;
         for (int i = 0; i < split; i++) {
@@ -37,7 +42,7 @@ static void estimate_bimodal_dot_speed(StationTracker *st, const double *durs, i
             double e = (sorted[i] - mean_a) / mean_a;
             var += e * e;
         }
-        double ratio_pen = (ratio - 3.0) * (ratio - 3.0) * 0.5;
+        double ratio_pen = (ratio - 3.0) * (ratio - 3.0) * 0.35;
         double score = (var / n) + ratio_pen;
         if (score < best_score) {
             best_score = score;
@@ -49,10 +54,10 @@ static void estimate_bimodal_dot_speed(StationTracker *st, const double *durs, i
         st->est_dot_ms = best_dot;
         st->est_char_gap_ms = best_dot * 3.0;
     } else {
-        double min_v = sorted[0];
-        if (min_v >= 24.0 && min_v <= 125.0) {
-            st->est_dot_ms = min_v;
-            st->est_char_gap_ms = min_v * 3.0;
+        double q25 = sorted[n / 4];
+        if (q25 >= 24.0 && q25 <= 125.0) {
+            st->est_dot_ms = q25;
+            st->est_char_gap_ms = q25 * 3.0;
         }
     }
 }
@@ -118,8 +123,8 @@ void redecode_early_characters(DecoderState *state, StationTracker *st) {
             char decoded_word[64];
             viterbi_segment_elements(word_durs, word_gaps, wlen, st->est_dot_ms,
                                      lead_gap, decoded_word, sizeof(decoded_word));
-            // Drop isolated 1-element QRN click ("E" or "T") before the opening word
-            if (!(st->log_idx == 0 && wlen == 1 && (decoded_word[0] == 'E' || decoded_word[0] == 'T'))) {
+            if (!(st->log_idx == 0 && wlen == 1 &&
+                  (decoded_word[0] == 'E' || decoded_word[0] == 'T' || decoded_word[0] == '?'))) {
                 emit_word_and_space(state, st, decoded_word, 1);
             }
             wlen = 0;
@@ -162,9 +167,8 @@ void flush_viterbi_window(DecoderState *state, StationTracker *st, int add_word_
     viterbi_segment_elements(st->viterbi_durs, st->viterbi_gaps, st->viterbi_len,
                              st->est_dot_ms, st->viterbi_lead_gap_ms,
                              decoded_word, sizeof(decoded_word));
-    // Drop isolated 1-element QRN click ("E" or "T") before the opening word
     if (st->log_idx == 0 && st->viterbi_len == 1 &&
-        (decoded_word[0] == 'E' || decoded_word[0] == 'T')) {
+        (decoded_word[0] == 'E' || decoded_word[0] == 'T' || decoded_word[0] == '?')) {
         st->viterbi_len = 0;
         return;
     }
