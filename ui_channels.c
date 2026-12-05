@@ -22,16 +22,16 @@ typedef struct {
 
 struct UiChannels {
     DecoderState *state;
-    GtkWidget *freq[MAX_STATIONS];
-    GtkWidget *wpm[MAX_STATIONS];
-    GtkWidget *tx[MAX_STATIONS];
-    GtkWidget *cond[MAX_STATIONS];
-    GtkWidget *sym[MAX_STATIONS];
-    GtkWidget *text[MAX_STATIONS];
-    GtkWidget *drop[MAX_STATIONS];
-    int station_idx[MAX_STATIONS];
-    DropSlotCtx slot_ctx[MAX_STATIONS];
-    RowCache cache[MAX_STATIONS];
+    GtkWidget *freq[MAX_UI_ROWS];
+    GtkWidget *wpm[MAX_UI_ROWS];
+    GtkWidget *tx[MAX_UI_ROWS];
+    GtkWidget *cond[MAX_UI_ROWS];
+    GtkWidget *sym[MAX_UI_ROWS];
+    GtkWidget *text[MAX_UI_ROWS];
+    GtkWidget *drop[MAX_UI_ROWS];
+    int station_idx[MAX_UI_ROWS];
+    DropSlotCtx slot_ctx[MAX_UI_ROWS];
+    RowCache cache[MAX_UI_ROWS];
 };
 
 static void on_drop_track_clicked(GtkButton *btn, gpointer user_data) {
@@ -59,7 +59,7 @@ UiChannels *ui_channels_create(GtkWidget *parent, DecoderState *state) {
     g_object_set_data_full(G_OBJECT(rows_box), "ch-data", ch, g_free);
     gtk_box_append(GTK_BOX(parent), rows_box);
 
-    for (int i = 0; i < MAX_STATIONS; i++) {
+    for (int i = 0; i < MAX_UI_ROWS; i++) {
         ch->station_idx[i] = -1;
         ch->cache[i].was_active = -1;
         ch->slot_ctx[i].owner = ch;
@@ -114,7 +114,7 @@ void ui_channels_update(UiChannels *ch) {
     int sorted_idx[MAX_STATIONS];
     int active_count = get_sorted_verified_stations(state, sorted_idx);
 
-    for (int i = 0; i < MAX_STATIONS; i++) {
+    for (int i = 0; i < MAX_UI_ROWS; i++) {
         RowCache *rc = &ch->cache[i];
         if (i < active_count) {
             int st_idx = sorted_idx[i];

@@ -4,7 +4,7 @@ GTK_CFLAGS = $(shell pkg-config --cflags gtk4)
 GTK_LIBS = $(shell pkg-config --libs gtk4)
 LDFLAGS = -lm -lpthread -ldl
 
-OBJS = main.o fft.o dsp.o tracker.o correlator.o morse.o morse_table.o speed_lock.o viterbi.o viterbi_score.o calldb.o spots.o audio.o ui.o ui_toolbar.o ui_channels.o ui_spectrum.o ui_markup.o
+OBJS = main.o fft.o dsp.o tracker.o correlator.o morse.o morse_table.o speed_lock.o viterbi.o viterbi_score.o calldb.o spots.o audio.o ui.o ui_toolbar.o ui_export.o ui_channels.o ui_spectrum.o ui_markup.o
 DEPS = $(OBJS:.o=.d)
 TARGET = skimmer
 TESTS = gen_test1 gen_test2 gen_test3 gen_test4 gen_test5 gen_test6

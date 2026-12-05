@@ -9,7 +9,7 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-#define SAMPLE_RATE 8000
+#define SAMPLE_RATE 48000
 
 typedef struct {
     char ch;
@@ -143,12 +143,11 @@ int main(void) {
                 "CQ DX DE VE3DEF VE3DEF PSE K",
                 1480.0, -1.0, 14.0, 0.20, 0.20, 0.35);
 
-    // Add AWGN + occasional QRN static bursts
+    // Add AWGN + occasional QRN static bursts (scaled for 48 kHz)
     const double noise_std = 0.10;
     for (size_t i = 0; i < total_samples; i++) {
         double s = (double)mix[i] + noise_std * rand_gaussian();
-        // Sparse 2 ms impulse static crashes every ~3.5 seconds
-        if ((i % 28000) < 16) {
+        if ((i % 168000) < 96) {
             s += 0.9 * rand_gaussian();
         }
         if (s > 0.99) s = 0.99;

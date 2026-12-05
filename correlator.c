@@ -142,7 +142,7 @@ int bayesian_tone_detect(StationTracker *st, double snr, double squelch_snr) {
         }
     }
     double prior_on = (st->p_tone * p_stay_on) + ((1.0 - st->p_tone) * p_turn_on);
-    double off_factor = (contrast > 6.0) ? 0.65 : 0.78;
+    double off_factor = st->qrm_collision ? 0.88 : ((contrast > 6.0) ? 0.65 : 0.78);
     double thresh = st->is_tone_active ? (eff_squelch * off_factor) : eff_squelch;
 
     double likelihood_on  = 1.0 / (1.0 + exp(-(snr - thresh) * 1.6));

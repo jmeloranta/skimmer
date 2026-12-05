@@ -1,4 +1,5 @@
 #include "ui_toolbar.h"
+#include "ui_export.h"
 #include "morse.h"
 #include <stdio.h>
 
@@ -13,6 +14,14 @@ struct UiToolbar {
     GtkWidget *auto_toggle;
     int updating;
 };
+
+static void on_export_clicked(GtkButton *btn, gpointer user_data) {
+    UiToolbar *tb = (UiToolbar *)user_data;
+    if (!tb || !tb->state) return;
+    GtkRoot *root = gtk_widget_get_root(GTK_WIDGET(btn));
+    GtkWindow *win = GTK_IS_WINDOW(root) ? GTK_WINDOW(root) : NULL;
+    ui_export_prompt(win, tb->state);
+}
 
 static void on_device_changed(GObject *obj, GParamSpec *pspec, gpointer user_data) {
     (void)pspec;
@@ -88,7 +97,7 @@ UiToolbar *ui_toolbar_create(GtkWidget *parent, DecoderState *state, AudioSessio
     if (out_default_dev) *out_default_dev = default_dev;
 
     tb->device_dropdown = gtk_drop_down_new(G_LIST_MODEL(dev_list), NULL);
-    gtk_widget_set_size_request(tb->device_dropdown, 240, -1);
+    gtk_widget_set_size_request(tb->device_dropdown, 220, -1);
     tb->updating = 1;
     gtk_drop_down_set_selected(GTK_DROP_DOWN(tb->device_dropdown), (guint)default_dev);
     tb->updating = 0;
@@ -97,17 +106,17 @@ UiToolbar *ui_toolbar_create(GtkWidget *parent, DecoderState *state, AudioSessio
     gtk_box_append(GTK_BOX(bar), tb->device_dropdown);
 
     tb->level_bar = gtk_level_bar_new_for_interval(0.0, 1.0);
-    gtk_widget_set_size_request(tb->level_bar, 110, 14);
+    gtk_widget_set_size_request(tb->level_bar, 100, 14);
     gtk_widget_set_valign(tb->level_bar, GTK_ALIGN_CENTER);
     gtk_box_append(GTK_BOX(bar), tb->level_bar);
 
     tb->level_label = gtk_label_new("-60 dBFS");
-    gtk_widget_set_size_request(tb->level_label, 95, -1);
+    gtk_widget_set_size_request(tb->level_label, 90, -1);
     gtk_box_append(GTK_BOX(bar), tb->level_label);
 
     gtk_box_append(GTK_BOX(bar), gtk_label_new("SQL:"));
     tb->sql_scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 2.0, 15.0, 0.2);
-    gtk_widget_set_size_request(tb->sql_scale, 130, -1);
+    gtk_widget_set_size_request(tb->sql_scale, 120, -1);
     tb->updating = 1;
     gtk_range_set_value(GTK_RANGE(tb->sql_scale), state->squelch_snr);
     tb->updating = 0;
@@ -125,9 +134,13 @@ UiToolbar *ui_toolbar_create(GtkWidget *parent, DecoderState *state, AudioSessio
     g_signal_connect(tb->auto_toggle, "toggled", G_CALLBACK(on_auto_toggled), tb);
     gtk_box_append(GTK_BOX(bar), tb->auto_toggle);
 
-    GtkWidget *clear_btn = gtk_button_new_with_label("Clear Text");
+    GtkWidget *clear_btn = gtk_button_new_with_label("Clear");
     g_signal_connect(clear_btn, "clicked", G_CALLBACK(on_clear_clicked), tb);
     gtk_box_append(GTK_BOX(bar), clear_btn);
+
+    GtkWidget *export_btn = gtk_button_new_with_label("Export Info");
+    g_signal_connect(export_btn, "clicked", G_CALLBACK(on_export_clicked), tb);
+    gtk_box_append(GTK_BOX(bar), export_btn);
 
     return tb;
 }

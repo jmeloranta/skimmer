@@ -9,7 +9,7 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-#define SAMPLE_RATE 8000
+#define SAMPLE_RATE 48000
 
 typedef struct {
     char ch;
@@ -133,21 +133,21 @@ int main(void) {
     float *mix = calloc(total_samples, sizeof(float));
     if (!mix) return 1;
 
-    // 8 simultaneous stations filling every slot of MAX_STATIONS = 8
-    mix_station(mix, total_samples, 0.5, "CQ DX DE ZL1AA ZL1AA K",       360.0,  0.0, 16.0, 0.19, 0.00, 0.00, 0.00);
+    // 8 simultaneous stations spread across the full 50 - 5000 Hz passband
+    mix_station(mix, total_samples, 0.5, "CQ DX DE ZL1AA ZL1AA K",       240.0,  0.0, 16.0, 0.19, 0.00, 0.00, 0.00);
     mix_station(mix, total_samples, 0.8, "CQ TEST DE K3LR K3LR TEST",   620.0,  0.0, 35.0, 0.25, 0.00, 0.00, 0.00);
-    mix_station(mix, total_samples, 1.1, "K3LR DE W9XYZ 599 IL",        890.0,  0.0, 22.0, 0.23, 0.00, 0.00, 0.00);
-    mix_station(mix, total_samples, 1.3, "CQ POTA DE N4BAMA/P K",      1180.0,  0.0, 18.0, 0.24, 0.25, 0.55, 0.00);
-    mix_station(mix, total_samples, 0.7, "CQ WW DE OH2BH OH2BH",       1510.0,  3.0, 28.0, 0.22, 0.00, 0.00, 0.00);
-    mix_station(mix, total_samples, 1.5, "R TU 73 DE G4JKL SK",        1860.0,  0.0, 14.0, 0.21, 0.00, 0.00, 0.00);
-    mix_station(mix, total_samples, 1.0, "CQ SOTA DE W0MNA/P K",       2240.0,  0.0, 25.0, 0.23, 0.00, 0.00, 0.10);
-    mix_station(mix, total_samples, 1.7, "QRZ? DE JA3ABC JA3ABC",      2680.0, -1.5, 30.0, 0.22, 0.00, 0.00, 0.00);
+    mix_station(mix, total_samples, 1.1, "K3LR DE W9XYZ 599 IL",       1090.0,  0.0, 22.0, 0.23, 0.00, 0.00, 0.00);
+    mix_station(mix, total_samples, 1.3, "CQ POTA DE N4BAMA/P K",      1580.0,  0.0, 18.0, 0.24, 0.25, 0.55, 0.00);
+    mix_station(mix, total_samples, 0.7, "CQ WW DE OH2BH OH2BH",       2150.0,  3.0, 28.0, 0.22, 0.00, 0.00, 0.00);
+    mix_station(mix, total_samples, 1.5, "R TU 73 DE G4JKL SK",        2780.0,  0.0, 14.0, 0.21, 0.00, 0.00, 0.00);
+    mix_station(mix, total_samples, 1.0, "CQ SOTA DE W0MNA/P K",       3450.0,  0.0, 25.0, 0.23, 0.00, 0.00, 0.10);
+    mix_station(mix, total_samples, 1.7, "QRZ? DE JA3ABC JA3ABC",      4520.0, -1.5, 30.0, 0.22, 0.00, 0.00, 0.00);
 
-    // AWGN + sparse QRN static crashes (kept moderate so 8-tone sum doesn't clip)
+    // AWGN + sparse QRN static crashes (scaled for 48 kHz)
     const double noise_std = 0.075;
     for (size_t i = 0; i < total_samples; i++) {
         double s = (double)mix[i] + noise_std * rand_gaussian();
-        if ((i % 40000) < 10) {
+        if ((i % 240000) < 60) {
             s += 0.75 * rand_gaussian();
         }
         if (s > 0.99) s = 0.99;
@@ -169,6 +169,6 @@ int main(void) {
 
     fclose(out);
     free(mix);
-    printf("Generated test_track5.wav (all 8 simultaneous channels active)\n");
+    printf("Generated test_track5.wav (all 8 simultaneous channels active across 50-5000 Hz)\n");
     return 0;
 }

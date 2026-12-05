@@ -104,7 +104,7 @@ void viterbi_segment_elements(const double *durs, const double *gaps, int n,
             for (int skip = 0; skip <= len; skip++) {
                 double blip_u = durs[i + skip] / dot_ms;
                 double max_blip = 0.85;
-                if (skip == 0) max_blip = 0.72;
+                if (skip == 0) max_blip = 0.32;
                 else if (len == 6) max_blip = 1.65;
                 else if (cs_state[i] == 3 && suffix_len[i] >= 1) max_blip = 1.65;
                 if (blip_u >= max_blip) continue;

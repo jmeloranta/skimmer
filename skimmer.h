@@ -18,11 +18,12 @@
 
 #define INPUT_SCALE          1.0f      // Scale factor for live mic/radio input
 #define MIN_ABS_MAG          1.1       // Minimum raw FFT magnitude floor to reject dead-air noise
-#define MAX_STATIONS         8         // Up to 8 simultaneous Morse stations
+#define MAX_STATIONS         16        // Internal tracker pool (prevents slot starvation)
+#define MAX_UI_ROWS          8         // Visible channel rows in the UI
 #define MAX_SPOTS            32        // Local ring buffer of deduplicated DX spots
 #define GUARD_BINS           9         // +/- 9 bins (+/- 105.5 Hz) Hann main-lobe exclusion zone
 #define TRACKER_TIMEOUT_MS   6500.0    // Hold track across deep QSB fades (6.5s)
-#define CANDIDATE_TIMEOUT_MS 1200.0    // Survive at least one word space before expiring (1.2s)
+#define CANDIDATE_TIMEOUT_MS 650.0     // Expire unverified noise blips quickly (0.65s)
 
 #define SPEC_COLS            64
 #define TEXT_VIEW_LEN        52

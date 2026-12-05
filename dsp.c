@@ -4,7 +4,7 @@
 #include <math.h>
 
 void mask_guard_band(double *mags, int center_bin) {
-    int g_bins = GUARD_BINS + 2; // +/- 11 bins (+/- 128.9 Hz) to cover Hann first sidelobes
+    int g_bins = GUARD_BINS; // +/- 9 bins (+/- 105.5 Hz) Hann main-lobe zone; 165 Hz check blocks sidelobes
     for (int g = -g_bins; g <= g_bins; g++) {
         int idx = center_bin + g;
         if (idx >= 0 && idx < NUM_BINS) {
@@ -92,8 +92,10 @@ void process_fft_frame(DecoderState *state, double step_ms) {
             st->qrm_collision = 1;
         }
         double corr_snr = eval_station_correlator_snr(state, st, dt_s);
-        st->last_frame_snr = corr_snr;
         int tone_detected = bayesian_tone_detect(st, corr_snr, effective_sql);
+        if (tone_detected || st->last_frame_snr == 0.0) {
+            st->last_frame_snr = corr_snr;
+        }
         process_station_morse(state, st, tone_detected, step_ms);
 
         mask_guard_band(residual_mags, st->tracked_bin);
@@ -109,8 +111,10 @@ void process_fft_frame(DecoderState *state, double step_ms) {
             st->qrm_collision = 1;
         }
         double corr_snr = eval_station_correlator_snr(state, st, dt_s);
-        st->last_frame_snr = corr_snr;
         int tone_detected = bayesian_tone_detect(st, corr_snr, effective_sql);
+        if (tone_detected || st->last_frame_snr == 0.0) {
+            st->last_frame_snr = corr_snr;
+        }
         process_station_morse(state, st, tone_detected, step_ms);
 
         if (st->active) {
@@ -118,12 +122,10 @@ void process_fft_frame(DecoderState *state, double step_ms) {
         }
     }
 
-    // Measure noise spread on residual_mags (with active CW stations masked out)
-    // and smooth with a ~2.5s time constant (0.998 / 0.002 at 200 Hz frame rate)
     double res_p75 = 0.0;
     double res_noise = estimate_band_noise(residual_mags, &res_p75);
     double roughness = res_p75 / res_noise;
-    double target_offset = (roughness - 1.60) * 1.4;
+    double target_offset = (roughness - 1.75) * 1.4;
     if (target_offset < 0.0) target_offset = 0.0;
     if (target_offset > 3.5) target_offset = 3.5;
     state->dyn_squelch_offset = (0.998 * state->dyn_squelch_offset) + (0.002 * target_offset);
@@ -151,7 +153,6 @@ void process_fft_frame(DecoderState *state, double step_ms) {
 
             double score = inst_snr;
             if (residual_mags[b] > rel_floor && score > best_score) {
-                // 20 ms Hann main lobe is 72% at +/-3 bins and 26% at +/-5 bins
                 if (residual_mags[b] > residual_mags[b - 5] * 1.45 &&
                     residual_mags[b] > residual_mags[b + 5] * 1.45) {
                     best_score = score;
@@ -168,8 +169,9 @@ void process_fft_frame(DecoderState *state, double step_ms) {
         int too_close = 0;
         for (int j = 0; j < MAX_STATIONS; j++) {
             if (!state->stations[j].active) continue;
-            if (fabs(cand_hz - state->stations[j].kf_freq_hz) < 135.0) {
-                if (!state->stations[j].verified && !state->stations[j].is_tone_active &&
+            if (fabs(cand_hz - state->stations[j].kf_freq_hz) < 165.0) {
+                if (!state->stations[j].verified && state->stations[j].early_buf_len == 0 &&
+                    !state->stations[j].is_tone_active &&
                     best_score > state->stations[j].last_frame_snr * 1.5) {
                     state->stations[j].active = 0;
                 } else {
@@ -188,9 +190,10 @@ void process_fft_frame(DecoderState *state, double step_ms) {
                 }
             }
             if (slot < 0) {
-                double worst_snr = best_score * 0.70;
+                double worst_snr = best_score * 0.85;
                 for (int s = 0; s < MAX_STATIONS; s++) {
-                    if (!state->stations[s].verified && state->stations[s].last_frame_snr < worst_snr) {
+                    if (!state->stations[s].verified && !state->stations[s].is_tone_active &&
+                        state->stations[s].last_frame_snr < worst_snr) {
                         worst_snr = state->stations[s].last_frame_snr;
                         slot = s;
                     }

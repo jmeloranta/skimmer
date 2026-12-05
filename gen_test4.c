@@ -9,7 +9,7 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-#define SAMPLE_RATE 8000
+#define SAMPLE_RATE 48000
 
 typedef struct {
     char ch;
@@ -20,7 +20,7 @@ static const MorseMap TABLE[] = {
     {'A', ".-"},    {'B', "-..."},  {'C', "-.-."},  {'D', "-.."},
     {'E', "."},     {'F', "..-."},  {'G', "--."},   {'H', "...."},
     {'I', ".."},    {'J', ".---"},  {'K', "-.-"},   {'L', ".-.."},
-    {'M', "--"},    {'N', "-."},    {'O', "---"},    {'P', ".--."},
+    {'M', "--"},    {'N', "-."},    {'O', "---"},   {'P', ".--."},
     {'Q', "--.-"},  {'R', ".-."},   {'S', "..."},   {'T', "-"},
     {'U', "..-"},   {'V', "...-"},  {'W', ".--"},   {'X', "-..-"},
     {'Y', "-.--"},  {'Z', "--.."},
@@ -164,11 +164,11 @@ int main(void) {
                          "R R TU 73 DE VK2QR SK",
                          2240.0, -0.8, 18.0, 18.0, 0.17, 0.15, 0.25, 0.0);
 
-    // AWGN + occasional QRN impulse bursts
+    // AWGN + occasional QRN impulse bursts (scaled for 48 kHz)
     const double noise_std = 0.085;
     for (size_t i = 0; i < total_samples; i++) {
         double s = (double)mix[i] + noise_std * rand_gaussian();
-        if ((i % 36000) < 12) {
+        if ((i % 216000) < 72) {
             s += 0.85 * rand_gaussian();
         }
         if (s > 0.99) s = 0.99;

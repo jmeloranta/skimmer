@@ -9,7 +9,7 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-#define SAMPLE_RATE 8000
+#define SAMPLE_RATE 48000
 
 typedef struct {
     char ch;
@@ -119,19 +119,18 @@ int main(void) {
     const double wpm = 20.0;
     const double dot_ms = 1200.0 / wpm; // 60 ms
     const double tone_amp = 0.35;
-    const double noise_std = 0.08;      // Moderate AWGN (~13 dB SNR in 2.7 kHz BW)
+    const double noise_std = 0.08;
 
     float *samples = NULL;
     size_t len = 0, cap = 0;
     double phase = 0.0;
 
-    // 1.0 s lead-in noise
     append_silence(&samples, &len, &cap, 1000.0);
 
     for (size_t i = 0; message[i] != '\0'; i++) {
         char c = message[i];
         if (c == ' ') {
-            append_silence(&samples, &len, &cap, dot_ms * 4.0); // +3 from char gap = 7 dots
+            append_silence(&samples, &len, &cap, dot_ms * 4.0);
             continue;
         }
         const char *pat = lookup_morse(c);
@@ -141,16 +140,14 @@ int main(void) {
             double elem_dur = (pat[k] == '-') ? (dot_ms * 3.0) : dot_ms;
             append_tone(&samples, &len, &cap, freq_hz, elem_dur, tone_amp, &phase);
             if (pat[k + 1] != '\0') {
-                append_silence(&samples, &len, &cap, dot_ms); // 1-dot intra-char gap
+                append_silence(&samples, &len, &cap, dot_ms);
             }
         }
-        append_silence(&samples, &len, &cap, dot_ms * 3.0); // 3-dot inter-char gap
+        append_silence(&samples, &len, &cap, dot_ms * 3.0);
     }
 
-    // 2.0 s tail silence so skimmer timeout flushes log cleanly
     append_silence(&samples, &len, &cap, 2000.0);
 
-    // Add AWGN noise
     for (size_t i = 0; i < len; i++) {
         double noisy = (double)samples[i] + noise_std * rand_gaussian();
         if (noisy > 0.99) noisy = 0.99;

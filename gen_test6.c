@@ -9,7 +9,7 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-#define SAMPLE_RATE 8000
+#define SAMPLE_RATE 48000
 
 typedef struct {
     char ch;
@@ -123,13 +123,13 @@ int main(void) {
     float *mix = calloc(total_samples, sizeof(float));
     if (!mix) return 1;
 
-    // Single very weak DX station (amp = 0.068 vs noise_std = 0.14)
+    // Single very weak DX station
     mix_station(mix, total_samples, 1.0, "CQ DX DE VP8LP VP8LP K", 815.0, 18.0, 0.092);
 
     const double noise_std = 0.14;
     for (size_t i = 0; i < total_samples; i++) {
         double s = (double)mix[i] + noise_std * rand_gaussian();
-        if ((i % 48000) < 8) {
+        if ((i % 288000) < 48) {
             s += 0.65 * rand_gaussian();
         }
         if (s > 0.99) s = 0.99;
@@ -154,3 +154,4 @@ int main(void) {
     printf("Generated test_track6.wav (single weak DX station @ 815 Hz, 18 WPM)\n");
     return 0;
 }
+
