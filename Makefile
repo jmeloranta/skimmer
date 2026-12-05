@@ -37,6 +37,6 @@ tests: $(TARGET) $(TESTS)
 	./$(TARGET) -q test_track6.wav
 
 clean:
-	rm -f $(OBJS) $(DEPS) $(TARGET) $(TESTS) *.wav *~
+	rm -f $(OBJS) $(DEPS) $(TARGET) $(TESTS) *.wav *~ *.d
 
 .PHONY: all tests clean
