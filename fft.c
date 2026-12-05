@@ -1,6 +1,5 @@
 #include "dsp.h"
 #include <stdlib.h>
-#include <string.h>
 #include <math.h>
 
 void fft_radix2(double *real, double *imag, int n) {
@@ -18,25 +17,24 @@ void fft_radix2(double *real, double *imag, int n) {
         j += m;
     }
 
-    for (int m = 2; m <= n; m <<= 1) {
-        int half_m = m >> 1;
-        double theta = -2.0 * M_PI / m;
+    for (int step = 1; step < n; step <<= 1) {
+        int half_step = step;
+        double theta = -M_PI / half_step;
         double w_step_r = cos(theta);
         double w_step_i = sin(theta);
 
-        for (int k = 0; k < n; k += m) {
+        for (int k = 0; k < n; k += (step << 1)) {
             double w_r = 1.0;
             double w_i = 0.0;
-            for (int jj = 0; jj < half_m; jj++) {
-                int even = k + jj;
-                int odd  = even + half_m;
-                double t_r = w_r * real[odd] - w_i * imag[odd];
-                double t_i = w_r * imag[odd] + w_i * real[odd];
-
-                real[odd]  = real[even] - t_r;
-                imag[odd]  = imag[even] - t_i;
-                real[even] += t_r;
-                imag[even] += t_i;
+            for (int m = 0; m < half_step; m++) {
+                int i1 = k + m;
+                int i2 = i1 + half_step;
+                double tr = w_r * real[i2] - w_i * imag[i2];
+                double ti = w_r * imag[i2] + w_i * real[i2];
+                real[i2] = real[i1] - tr;
+                imag[i2] = imag[i1] - ti;
+                real[i1] += tr;
+                imag[i1] += ti;
 
                 double next_w_r = w_r * w_step_r - w_i * w_step_i;
                 w_i = w_r * w_step_i + w_i * w_step_r;
@@ -46,52 +44,71 @@ void fft_radix2(double *real, double *imag, int n) {
     }
 }
 
+double bin_to_hz(int bin_idx) {
+    return (MIN_BIN + bin_idx) * BIN_HZ;
+}
+
+double interpolate_subbin_hz(const double *mags, int bin_idx) {
+    if (bin_idx <= 0 || bin_idx >= NUM_BINS - 1) {
+        return bin_to_hz(bin_idx);
+    }
+    double y0 = mags[bin_idx - 1];
+    double y1 = mags[bin_idx];
+    double y2 = mags[bin_idx + 1];
+    double denom = (y0 - 2.0 * y1 + y2);
+    double delta = 0.0;
+    if (fabs(denom) > 1e-9) {
+        delta = 0.5 * (y0 - y2) / denom;
+        if (delta > 0.5) delta = 0.5;
+        if (delta < -0.5) delta = -0.5;
+    }
+    return bin_to_hz(bin_idx) + delta * BIN_HZ;
+}
+
 double estimate_band_noise(const double *mags, double *out_p75) {
     double sorted[NUM_BINS];
-    memcpy(sorted, mags, NUM_BINS * sizeof(double));
-    qsort(sorted, NUM_BINS, sizeof(double), compare_doubles);
-    double noise = sorted[NUM_BINS / 2];
-    if (noise < 1e-6) noise = 1e-6;
+    int count = 0;
+    for (int i = 0; i < NUM_BINS; i++) {
+        if (mags[i] > 1e-6) {
+            sorted[count++] = mags[i];
+        }
+    }
+    if (count == 0) {
+        if (out_p75) *out_p75 = 1e-4;
+        return 1e-4;
+    }
+    qsort(sorted, count, sizeof(double), compare_doubles);
+    double med = sorted[count / 2];
     if (out_p75) {
-        double p75 = sorted[(NUM_BINS * 3) / 4];
-        *out_p75 = (p75 < noise) ? noise : p75;
+        *out_p75 = sorted[(count * 3) / 4];
     }
-    return noise;
+    return (med > 1e-4) ? med : 1e-4;
 }
 
-double bin_to_hz(int rel_bin) {
-    return (MIN_BIN + rel_bin) * BIN_HZ;
-}
+void estimate_local_band_noise(const double *mags, double *out_local, double global_fallback) {
+    const int half_win = 16; // +/- 16 bins (+/- 187.5 Hz) local noise neighborhood
+    double win[36];
 
-int hz_to_bin(double hz) {
-    int b = (int)floor((hz / BIN_HZ) - MIN_BIN + 0.5);
-    if (b < 0) b = 0;
-    if (b >= NUM_BINS) b = NUM_BINS - 1;
-    return b;
-}
+    for (int b = 0; b < NUM_BINS; b++) {
+        int lo = b - half_win;
+        int hi = b + half_win;
+        if (lo < 0) lo = 0;
+        if (hi >= NUM_BINS) hi = NUM_BINS - 1;
 
-double interpolate_subbin_hz(const double *mags, int peak_bin) {
-    double center_hz = bin_to_hz(peak_bin);
-    if (peak_bin <= 0 || peak_bin >= NUM_BINS - 1) return center_hz;
+        int n = 0;
+        for (int k = lo; k <= hi; k++) {
+            if (mags[k] > 1e-6) {
+                win[n++] = mags[k];
+            }
+        }
 
-    double m_left   = mags[peak_bin - 1];
-    double m_center = mags[peak_bin];
-    double m_right  = mags[peak_bin + 1];
-
-    if (m_center <= m_left || m_center <= m_right || m_left <= 1e-9 || m_right <= 1e-9) {
-        return center_hz;
+        if (n >= 5) {
+            qsort(win, n, sizeof(double), compare_doubles);
+            // 38th percentile rejects active CW tones inside the 375 Hz local window
+            double est = win[(n * 38) / 100];
+            out_local[b] = (est > 1e-4) ? est : 1e-4;
+        } else {
+            out_local[b] = (global_fallback > 1e-4) ? global_fallback : 1e-4;
+        }
     }
-
-    double alpha = log(m_left);
-    double beta  = log(m_center);
-    double gamma = log(m_right);
-
-    double denom = alpha - (2.0 * beta) + gamma;
-    if (fabs(denom) < 1e-12) return center_hz;
-
-    double delta = 0.5 * (alpha - gamma) / denom;
-    if (delta > 0.5)  delta = 0.5;
-    if (delta < -0.5) delta = -0.5;
-
-    return (MIN_BIN + peak_bin + delta) * BIN_HZ;
 }

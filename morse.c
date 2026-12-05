@@ -26,8 +26,8 @@ static void update_farnsworth_char_gap(StationTracker *st, double gap_ms) {
 }
 
 static double get_word_gap_threshold(const StationTracker *st) {
-    double std_thresh = st->est_dot_ms * 4.65;
-    double farn_thresh = st->est_char_gap_ms * 1.65;
+    double std_thresh = st->est_dot_ms * 3.85;
+    double farn_thresh = st->est_char_gap_ms * 1.45;
     return (farn_thresh > std_thresh) ? farn_thresh : std_thresh;
 }
 
@@ -40,6 +40,25 @@ void process_station_morse(DecoderState *state, StationTracker *st, int tone_det
             st->pending_gap_ms = st->silence_ms;
             st->silence_ms = 0.0;
             st->active_ms = step_ms;
+
+            if (st->verified && st->pending_gap_ms >= 1100.0) {
+                st->env_high = 0.0;
+                st->env_hold_frames = 0;
+            }
+
+            if (st->verified && st->early_redecoded && st->pending_gap_ms >= 1400.0) {
+                if (st->viterbi_len > 0) {
+                    flush_viterbi_window(state, st, 1);
+                }
+                st->early_redecoded = 0;
+                st->early_buf_len = 0;
+                st->locked_dot_ms = 0.0;
+                st->dot_hist_count = 0;
+                st->dot_hist_idx = 0;
+                st->gap_hist_count = 0;
+                st->gap_hist_idx = 0;
+                st->last_callsign[0] = '\0';
+            }
 
             if (st->pending_gap_ms >= st->est_dot_ms * 2.0) {
                 st->sym_idx = 0;
@@ -61,7 +80,7 @@ void process_station_morse(DecoderState *state, StationTracker *st, int tone_det
             if (min_valid_dur < 20.0) min_valid_dur = 20.0;
 
             if (raw_dur >= min_valid_dur) {
-                int use_long_win = (st->verified && st->early_redecoded && st->est_dot_ms >= 80.0);
+                int use_long_win = (st->verified && st->early_redecoded && st->est_dot_ms >= 75.0);
                 double base_stretch = use_long_win ? HANN_STRETCH_LONG_MS : HANN_STRETCH_SHORT_MS;
                 double max_prop = st->est_dot_ms * 0.17;
                 double stretch = (base_stretch < max_prop) ? base_stretch : max_prop;

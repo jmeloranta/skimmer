@@ -10,12 +10,16 @@ static int is_probable_callsign(const char *w) {
     if (len < 3 || len > 12) return 0;
 
     if (strcmp(w, "599") == 0 || strcmp(w, "579") == 0 || strcmp(w, "559") == 0 ||
+        strcmp(w, "5NN") == 0 || strcmp(w, "57N") == 0 || strcmp(w, "55N") == 0 ||
+        strcmp(w, "5N9") == 0 || strcmp(w, "ENN") == 0 ||
         strcmp(w, "73") == 0 || strcmp(w, "88") == 0 || strcmp(w, "CQ") == 0 ||
         strcmp(w, "DE") == 0 || strcmp(w, "QRZ") == 0 || strcmp(w, "PSE") == 0 ||
         strcmp(w, "TEST") == 0 || strcmp(w, "POTA") == 0 || strcmp(w, "SOTA") == 0 ||
         strcmp(w, "IOTA") == 0 || strcmp(w, "WW") == 0 || strcmp(w, "DX") == 0 ||
         strcmp(w, "CONTEST") == 0 || strcmp(w, "UR") == 0 || strcmp(w, "TU") == 0 ||
-        strcmp(w, "BK") == 0 || strcmp(w, "SK") == 0 || strcmp(w, "AR") == 0) {
+        strcmp(w, "BK") == 0 || strcmp(w, "SK") == 0 || strcmp(w, "AR") == 0 ||
+        strcmp(w, "QTH") == 0 || strcmp(w, "QSL") == 0 || strcmp(w, "QRM") == 0 ||
+        strcmp(w, "QRN") == 0 || strcmp(w, "QSB") == 0 || strcmp(w, "AGN") == 0) {
         return 0;
     }
 
@@ -34,10 +38,18 @@ static int is_probable_callsign(const char *w) {
     return 1;
 }
 
-static void record_dx_spot(DecoderState *state, StationTracker *st, const char *call, const char *mode_tag) {
+static void record_dx_spot(DecoderState *state, StationTracker *st, const char *call, const char *mode_tag, int strong_context) {
     int in_db = calldb_exists(call);
+    int len = (int)strlen(call);
+
     if (state->strict_db && calldb_count() > 0 && !in_db) {
         return;
+    }
+    if (calldb_count() > 0 && !in_db) {
+        // Reject truncated 3-char calls (like K4F, N4W, W5G) unless present in MASTER.SCP
+        if (len < 4 || !strong_context) {
+            return;
+        }
     }
 
     double reported_freq = (state->dial_khz > 0.0)
@@ -46,7 +58,7 @@ static void record_dx_spot(DecoderState *state, StationTracker *st, const char *
 
     for (int i = 0; i < state->spot_count; i++) {
         if (strcmp(state->spots[i].callsign, call) == 0 &&
-            fabs(state->spots[i].freq_hz - reported_freq) < ((state->dial_khz > 0.0) ? 0.5 : 150.0)) {
+            fabs(state->spots[i].freq_hz - reported_freq) < ((state->dial_khz > 0.0) ? 0.5 : 250.0)) {
             if (strcmp(mode_tag, "QSO") != 0 && strcmp(state->spots[i].mode_tag, "QSO") == 0) {
                 snprintf(state->spots[i].mode_tag, sizeof(state->spots[i].mode_tag), "%s", mode_tag);
             }
@@ -127,7 +139,13 @@ void spotter_process_station_text(DecoderState *state, StationTracker *st) {
     int wc = 0;
     char *tok = strtok(buf, " ");
     while (tok && wc < 24) {
-        snprintf(words[wc], sizeof(words[wc]), "%s", tok);
+        const char *clean = tok;
+        if ((strncmp(tok, "TU", 2) == 0 || strncmp(tok, "DE", 2) == 0) &&
+            is_probable_callsign(tok + 2) &&
+            (calldb_count() == 0 || calldb_exists(tok + 2))) {
+            clean = tok + 2;
+        }
+        snprintf(words[wc], sizeof(words[wc]), "%s", clean);
         wc++;
         tok = strtok(NULL, " ");
     }
@@ -136,10 +154,12 @@ void spotter_process_station_text(DecoderState *state, StationTracker *st) {
         if (!is_probable_callsign(words[i])) continue;
 
         int is_sender = 0;
+        int strong_context = 0;
         const char *mode_tag = "QSO";
 
         if (i >= 1 && strcmp(words[i - 1], "DE") == 0) {
             is_sender = 1;
+            strong_context = 1;
             for (int j = 0; j < i - 1; j++) {
                 if (strcmp(words[j], "CQ") == 0) mode_tag = "CQ";
                 else if (strcmp(words[j], "TEST") == 0) mode_tag = "TEST";
@@ -147,6 +167,7 @@ void spotter_process_station_text(DecoderState *state, StationTracker *st) {
             }
         } else if (i + 1 < wc && strcmp(words[i], words[i + 1]) == 0) {
             is_sender = 1;
+            strong_context = 1;
             for (int j = 0; j < i; j++) {
                 if (strcmp(words[j], "CQ") == 0) mode_tag = "CQ";
                 else if (strcmp(words[j], "TEST") == 0) mode_tag = "TEST";
@@ -167,7 +188,7 @@ void spotter_process_station_text(DecoderState *state, StationTracker *st) {
         }
 
         if (is_sender) {
-            record_dx_spot(state, st, words[i], mode_tag);
+            record_dx_spot(state, st, words[i], mode_tag, strong_context);
         }
     }
 }

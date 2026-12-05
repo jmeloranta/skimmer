@@ -12,7 +12,7 @@ static void estimate_bimodal_dot_speed(StationTracker *st, const double *durs, i
     double sorted[32];
     int n = 0;
     for (int i = 0; i < count && n < 32; i++) {
-        if (durs[i] >= 22.0) {
+        if (durs[i] >= 25.0) {
             sorted[n++] = durs[i];
         }
     }
@@ -29,7 +29,7 @@ static void estimate_bimodal_dot_speed(StationTracker *st, const double *durs, i
         double mean_d = sum_d / split;
         double mean_a = sum_a / (n - split);
 
-        if (mean_d < 24.0 || mean_d > 130.0) continue;
+        if (mean_d < 31.5 || mean_d > 130.0) continue;
         double ratio = mean_a / mean_d;
         if (ratio < 1.85 || ratio > 5.2) continue;
 
@@ -55,7 +55,7 @@ static void estimate_bimodal_dot_speed(StationTracker *st, const double *durs, i
         st->est_char_gap_ms = best_dot * 3.0;
     } else {
         double q25 = sorted[n / 4];
-        if (q25 >= 24.0 && q25 <= 125.0) {
+        if (q25 >= 31.5 && q25 <= 125.0) {
             st->est_dot_ms = q25;
             st->est_char_gap_ms = q25 * 3.0;
         }
@@ -94,6 +94,7 @@ void redecode_early_characters(DecoderState *state, StationTracker *st) {
 
     estimate_bimodal_dot_speed(st, st->early_elem_durs, st->early_buf_len);
     estimate_early_char_gap(st);
+    st->locked_dot_ms = st->est_dot_ms;
 
     if (state->debug_elements) {
         fprintf(stderr, "[DBG TRK %02d @ %6.1f Hz | dot=%.1fms]: ",
@@ -104,19 +105,21 @@ void redecode_early_characters(DecoderState *state, StationTracker *st) {
         fprintf(stderr, "\n");
     }
 
-    st->text_len = 0;
-    st->rolling_text[0] = '\0';
-    st->log_idx = 0;
-    st->log_buf[0] = '\0';
-    st->valid_elements = 0;
+    if (!st->verified) {
+        st->text_len = 0;
+        st->rolling_text[0] = '\0';
+        st->log_idx = 0;
+        st->log_buf[0] = '\0';
+        st->valid_elements = 0;
+    }
 
     double word_durs[32];
     double word_gaps[32];
     int wlen = 0;
     double lead_gap = st->early_elem_gaps[0];
-    double word_gap_thresh = (st->est_char_gap_ms * 1.55 > st->est_dot_ms * 4.45)
-                             ? (st->est_char_gap_ms * 1.55)
-                             : (st->est_dot_ms * 4.45);
+    double word_gap_thresh = (st->est_char_gap_ms * 1.45 > st->est_dot_ms * 3.85)
+                             ? (st->est_char_gap_ms * 1.45)
+                             : (st->est_dot_ms * 3.85);
 
     for (int i = 0; i < st->early_buf_len; i++) {
         if (i > 0 && st->early_elem_gaps[i] >= word_gap_thresh && wlen > 0) {

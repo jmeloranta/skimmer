@@ -22,7 +22,7 @@
 #define MAX_UI_ROWS          8         // Visible channel rows in the UI
 #define MAX_SPOTS            32        // Local ring buffer of deduplicated DX spots
 #define GUARD_BINS           9         // +/- 9 bins (+/- 105.5 Hz) Hann main-lobe exclusion zone
-#define TRACKER_TIMEOUT_MS   6500.0    // Hold track across deep QSB fades (6.5s)
+#define TRACKER_TIMEOUT_MS   3200.0    // Hold track across QSB fades (3.2s) without lingering on dead channels
 #define CANDIDATE_TIMEOUT_MS 650.0     // Expire unverified noise blips quickly (0.65s)
 
 #define SPEC_COLS            64
@@ -78,6 +78,7 @@ typedef struct {
 
     // Adaptive WPM & Farnsworth Timing
     double est_dot_ms;
+    double locked_dot_ms;
     double est_char_gap_ms;
     double dot_hist[ELEM_HIST_LEN];
     int dot_hist_count;
@@ -98,6 +99,7 @@ typedef struct {
 
     char log_buf[128];
     int log_idx;
+    char last_callsign[16];
 
     // Viterbi Sequence Segmenter & Bimodal Speed-Lock Buffer
     double viterbi_durs[32];
@@ -110,6 +112,7 @@ typedef struct {
     double early_elem_gaps[32];
     int    early_buf_len;
     int    early_redecoded;
+    int    consec_et;
 
     double last_frame_snr;
 } StationTracker;
@@ -119,6 +122,7 @@ typedef struct {
     StationTracker stations[MAX_STATIONS];
     int next_track_id;
     double avg_noise_floor;
+    double local_noise_floor[NUM_BINS];
     double display_spectrum[NUM_BINS];
 
     double squelch_snr;

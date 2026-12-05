@@ -11,9 +11,7 @@ double eval_station_correlator_snr(const DecoderState *state, StationTracker *st
     double w_step_r = cos(dphi);
     double w_step_i = -sin(dphi);
 
-    double pre_contrast = (st->env_low > 1e-6) ? (st->env_high / st->env_low) : 1.0;
-    int use_long_win = st->verified && st->early_redecoded &&
-                       (st->est_dot_ms >= 80.0 || (st->est_dot_ms >= 54.0 && pre_contrast < 6.5));
+    int use_long_win = (st->verified && st->early_redecoded && st->est_dot_ms >= 75.0);
 
     if (use_long_win != st->prev_long_win) {
         st->has_prev_iq = 0;
@@ -60,7 +58,11 @@ double eval_station_correlator_snr(const DecoderState *state, StationTracker *st
     }
 
     double mag = sqrt(sum_i * sum_i + sum_q * sum_q);
-    double band_noise_floor = state->avg_noise_floor;
+    int b_idx = st->tracked_bin;
+    if (b_idx < 0) b_idx = 0;
+    if (b_idx >= NUM_BINS) b_idx = NUM_BINS - 1;
+    double band_noise_floor = state->local_noise_floor[b_idx];
+    if (band_noise_floor < 1e-4) band_noise_floor = state->avg_noise_floor;
 
     if (st->env_low <= 1e-6) {
         st->env_low = band_noise_floor;
@@ -76,16 +78,19 @@ double eval_station_correlator_snr(const DecoderState *state, StationTracker *st
     int hold_target = (int)(st->est_dot_ms * 4.0 / (dt_s * 1000.0));
     if (hold_target < 12) hold_target = 12;
 
-    if (mag > st->env_high) {
+    if (st->env_high <= 1e-6) {
+        st->env_high = mag;
+        st->env_hold_frames = hold_target;
+    } else if (mag > st->env_high) {
         st->env_high = 0.55 * st->env_high + 0.45 * mag;
         st->env_hold_frames = hold_target;
     } else if (st->is_tone_active && mag > st->env_low * 2.2) {
-        st->env_high = 0.92 * st->env_high + 0.08 * mag;
+        st->env_high = 0.90 * st->env_high + 0.10 * mag;
         st->env_hold_frames = hold_target;
     } else if (st->env_hold_frames > 0) {
         st->env_hold_frames--;
     } else {
-        st->env_high *= 0.992;
+        st->env_high *= 0.975;
     }
     if (st->env_high < st->env_low * 3.0) {
         st->env_high = st->env_low * 3.0;
