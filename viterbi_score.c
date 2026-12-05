@@ -8,48 +8,57 @@ static double cw_char_prior_cost(char ch) {
         case 'C': case 'K': case 'M': case 'O':
         case 'W': case 'U': case 'L': case 'P':
         case 'G': case 'B': case 'Y':
-            return 0.36;
+            return 0.18;
         case 'H': case 'V': case 'F': case 'J':
         case 'X': case 'Z': case 'Q':
-            return 0.62;
+            return 0.34;
         default:
-            if (isdigit((unsigned char)ch)) return 0.42;
-            return 0.48;
+            if (isdigit((unsigned char)ch)) return 0.22;
+            return 0.32;
     }
 }
 
 double score_viterbi_char(const double *durs, const double *gaps, int start, int len,
-                          double dot_ms, int callsign_state, int has_slash,
+                          double dot_ms, double dah_ms, double char_gap_ms,
+                          int callsign_state, int has_slash,
                           int prefix_len, int suffix_len, int after_punct,
                           char *out_ch) {
     if (len < 1 || len > 6) return 1e9;
+    if (dah_ms < dot_ms * 2.2) dah_ms = dot_ms * 3.0;
+
+    double dah_u = dah_ms / dot_ms;
+    double base_thresh_u = (1.0 + dah_u) * 0.48;
+    double sigma_dah_u = dah_u * 0.24;
 
     char pat[8];
     double elem_cost = 0.0;
+    double max_intra_gap = (char_gap_ms * 0.85 > dot_ms * 2.55) ? (char_gap_ms * 0.85) : (dot_ms * 2.55);
 
     for (int k = 0; k < len; k++) {
         double u = durs[start + k] / dot_ms;
-        double thresh_u = (len == 6 && k == 5 && callsign_state == 1 && prefix_len >= 3) ? 2.45 : 2.05;
+        double thresh_u = (len == 6 && k == 5 && callsign_state == 1 && prefix_len >= 3)
+                          ? (base_thresh_u + 0.48) : base_thresh_u;
 
         if (u < thresh_u) {
             pat[k] = '.';
-            double diff = (u - 1.0) / 0.42;
-            elem_cost += diff * diff;
-            if (len == 1 && u > 1.45) {
-                elem_cost += 0.65;
-            }
+            double diff = (u - 1.0) / 0.38;
+            elem_cost += 0.5 * diff * diff;
         } else {
             pat[k] = '-';
-            double diff = (u - 3.0) / 0.72;
-            elem_cost += diff * diff;
+            double diff = (u - dah_u) / sigma_dah_u;
+            if (start == 0 && k == 0 && u > dah_u && u <= dah_u * 1.85) {
+                diff = (u - dah_u) / (dah_u * 0.45);
+            }
+            elem_cost += 0.5 * diff * diff;
         }
 
         if (k > 0) {
-            double g_u = gaps[start + k] / dot_ms;
-            if (g_u > 2.85) return 1e9;
-            if (g_u > 1.75) {
-                double g_pen = (g_u - 1.45) / 0.85;
-                elem_cost += g_pen * g_pen;
+            double g = gaps[start + k];
+            if (g > max_intra_gap) return 1e9;
+            double g_u = g / dot_ms;
+            if (g_u > 1.65) {
+                double g_pen = (g_u - 1.35) / 0.75;
+                elem_cost += 0.5 * g_pen * g_pen;
             }
         }
     }
@@ -60,47 +69,36 @@ double score_viterbi_char(const double *durs, const double *gaps, int start, int
 
     double cost = elem_cost + cw_char_prior_cost(ch);
 
-    if (callsign_state == 3 && (ch == 'X' || ch == 'Y' || ch == 'Z' || ch == 'Q')) {
-        cost -= 0.26;
-    }
+    if (ch == '+' || ch == '@') cost += 3.65;
+    else if (ch == '=' || ch == ',') cost += 2.35;
+    if (after_punct && isalnum((unsigned char)ch)) cost += 1.85;
 
-    if (len == 1 && ch == 'E' && callsign_state == 1 && prefix_len >= 3) {
-        cost += 0.55;
-    }
-
-    if (ch == '=' || ch == '+' || ch == '@' || ch == ',') {
-        cost += 1.85;
-    }
-    if (after_punct && isalnum((unsigned char)ch)) {
-        cost += 1.60;
-    }
     if (len == 6 && ch == '?') {
         cost -= (callsign_state == 1 && prefix_len >= 3) ? 1.95 : 1.35;
     }
     if (len == 5 && ch == '/') {
-        cost -= 0.65;
+        cost += (callsign_state == 3 || (callsign_state == 1 && prefix_len <= 3)) ? -0.55 : 1.25;
     }
-    if (callsign_state == 0 && len == 5 && (ch == '9' || ch == '8')) {
-        cost -= 0.45;
-    }
-    if (callsign_state == 0 && start == 0 && (ch == 'C' || ch == 'K' || ch == 'W')) {
-        cost -= 0.55;
-    }
-    if (callsign_state == 1 && isdigit((unsigned char)ch)) {
-        if (prefix_len >= 1 && prefix_len <= 2) {
+
+    if (callsign_state == 0) {
+        if (len == 5 && (ch == '9' || ch == '8' || ch == '5')) cost -= 0.40;
+        if (start == 0 && (ch == 'C' || ch == 'K' || ch == 'W' || ch == 'N' || ch == 'A' || ch == 'D')) {
             cost -= 0.35;
-        } else if (prefix_len >= 3) {
-            cost += 0.85;
         }
-    }
-    if (callsign_state == 3 && !has_slash) {
+    } else if (callsign_state == 1) {
+        if (len == 1 && ch == 'E' && prefix_len >= 3) cost += 0.55;
         if (isdigit((unsigned char)ch)) {
-            cost += 1.65;
-        } else if (isalpha((unsigned char)ch) && suffix_len >= 3) {
-            cost += 0.85;
-        } else if (suffix_len == 1 && ch == 'W') {
-            cost -= 0.35;
+            if (prefix_len >= 1 && prefix_len <= 2) cost -= 0.45;
+            else if (prefix_len >= 3) cost += 0.90;
         }
+    } else if (callsign_state == 2) {
+        if (isdigit((unsigned char)ch)) cost += 1.15;
+        else if (isalpha((unsigned char)ch)) cost -= 0.30;
+    } else if (callsign_state == 3 && !has_slash) {
+        if (isdigit((unsigned char)ch)) cost += 1.85;
+        else if (isalpha((unsigned char)ch) && suffix_len >= 3) cost += 0.95;
+        else if (suffix_len >= 2 && len == 1 && (ch == 'E' || ch == 'T')) cost += 1.25;
+        else if (ch == 'X' || ch == 'Y' || ch == 'Z' || ch == 'Q') cost -= 0.22;
     }
 
     *out_ch = ch;

@@ -12,17 +12,17 @@
 #define HOP_SIZE             240       // 240 samples = 5.0 ms step (200 Hz frame rate)
 #define BIN_HZ               ((double)SAMPLE_RATE / FFT_SIZE) // 11.71875 Hz
 
-#define MIN_BIN              4         // ~46.9 Hz
+#define MIN_BIN              15        // ~175.8 Hz (b=5 starts at 234.4 Hz, capturing 240+ Hz CW)
 #define MAX_BIN              427       // ~5003.9 Hz
-#define NUM_BINS             (MAX_BIN - MIN_BIN + 1) // 424 active bins
+#define NUM_BINS             (MAX_BIN - MIN_BIN + 1) // 413 active bins
 
 #define INPUT_SCALE          1.0f      // Scale factor for live mic/radio input
 #define MIN_ABS_MAG          1.1       // Minimum raw FFT magnitude floor to reject dead-air noise
-#define MAX_STATIONS         16        // Internal tracker pool (prevents slot starvation)
-#define MAX_UI_ROWS          8         // Visible channel rows in the UI
-#define MAX_SPOTS            32        // Local ring buffer of deduplicated DX spots
+#define MAX_STATIONS         48        // Internal tracker pool (prevents slot starvation)
+#define MAX_UI_ROWS          12        // Visible channel rows in the UI
+#define MAX_SPOTS            64        // Local ring buffer of deduplicated DX spots
 #define GUARD_BINS           9         // +/- 9 bins (+/- 105.5 Hz) Hann main-lobe exclusion zone
-#define TRACKER_TIMEOUT_MS   3200.0    // Hold track across QSB fades (3.2s) without lingering on dead channels
+#define TRACKER_TIMEOUT_MS   4500.0    // Hold track across QSB fades (4.5s) without lingering on dead channels
 #define CANDIDATE_TIMEOUT_MS 650.0     // Expire unverified noise blips quickly (0.65s)
 
 #define SPEC_COLS            64
@@ -74,10 +74,12 @@ typedef struct {
 
     // Recursive Bayesian Tone Detector
     double p_tone;
+    double prev_p_tone;
     int is_tone_active;
 
     // Adaptive WPM & Farnsworth Timing
     double est_dot_ms;
+    double est_dah_ms;
     double locked_dot_ms;
     double est_char_gap_ms;
     double dot_hist[ELEM_HIST_LEN];

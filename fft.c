@@ -2,6 +2,19 @@
 #include <stdlib.h>
 #include <math.h>
 
+static double select_kth(double *arr, int n, int k) {
+    for (int i = 0; i <= k; i++) {
+        int min_idx = i;
+        for (int j = i + 1; j < n; j++) {
+            if (arr[j] < arr[min_idx]) min_idx = j;
+        }
+        double tmp = arr[i];
+        arr[i] = arr[min_idx];
+        arr[min_idx] = tmp;
+    }
+    return arr[k];
+}
+
 void fft_radix2(double *real, double *imag, int n) {
     int j = 0;
     for (int i = 0; i < n; i++) {
@@ -86,26 +99,20 @@ double estimate_band_noise(const double *mags, double *out_p75) {
 }
 
 void estimate_local_band_noise(const double *mags, double *out_local, double global_fallback) {
-    const int half_win = 16; // +/- 16 bins (+/- 187.5 Hz) local noise neighborhood
+    const int half_win = 16;
     double win[36];
 
     for (int b = 0; b < NUM_BINS; b++) {
-        int lo = b - half_win;
-        int hi = b + half_win;
-        if (lo < 0) lo = 0;
-        if (hi >= NUM_BINS) hi = NUM_BINS - 1;
+        int lo = (b > half_win) ? (b - half_win) : 0;
+        int hi = (b + half_win < NUM_BINS) ? (b + half_win) : (NUM_BINS - 1);
 
         int n = 0;
         for (int k = lo; k <= hi; k++) {
-            if (mags[k] > 1e-6) {
-                win[n++] = mags[k];
-            }
+            if (mags[k] > 1e-6) win[n++] = mags[k];
         }
 
         if (n >= 5) {
-            qsort(win, n, sizeof(double), compare_doubles);
-            // 38th percentile rejects active CW tones inside the 375 Hz local window
-            double est = win[(n * 38) / 100];
+            double est = select_kth(win, n, (n * 38) / 100);
             out_local[b] = (est > 1e-4) ? est : 1e-4;
         } else {
             out_local[b] = (global_fallback > 1e-4) ? global_fallback : 1e-4;

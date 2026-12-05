@@ -4,7 +4,7 @@
 #include <math.h>
 
 void mask_guard_band(double *mags, int center_bin) {
-    int g_bins = GUARD_BINS; // +/- 9 bins (+/- 105.5 Hz) Hann main-lobe zone; 165 Hz check blocks sidelobes
+    int g_bins = GUARD_BINS;
     for (int g = -g_bins; g <= g_bins; g++) {
         int idx = center_bin + g;
         if (idx >= 0 && idx < NUM_BINS) {
@@ -68,7 +68,8 @@ void process_fft_frame(DecoderState *state, double step_ms) {
     for (int b = 0; b < NUM_BINS; b++) {
         if (mags[b] > state->local_noise_floor[b] * 3.5) hot_bins++;
     }
-    if (hot_bins > (NUM_BINS * 3) / 4 && state->avg_noise_floor > 0.1 && state->consecutive_blanked < 2) {
+    int blank_thresh = (state->consecutive_blanked == 0) ? ((NUM_BINS * 13) / 20) : ((NUM_BINS * 3) / 4);
+    if (hot_bins > blank_thresh && state->avg_noise_floor > 0.1 && state->consecutive_blanked < 2) {
         state->nb_blanked_frames++;
         state->consecutive_blanked++;
         state->avg_noise_floor = (0.85 * state->avg_noise_floor) + (0.15 * instant_noise);
@@ -89,12 +90,11 @@ void process_fft_frame(DecoderState *state, double step_ms) {
         state->local_noise_floor[b] = (0.92 * state->local_noise_floor[b]) + (0.08 * instant_local[b]);
     }
 
-    // Merge/prune duplicate trackers that have drifted within 125 Hz of an older tracker
     for (int i = 0; i < MAX_STATIONS; i++) {
         if (!state->stations[i].active) continue;
         for (int j = i + 1; j < MAX_STATIONS; j++) {
             if (!state->stations[j].active) continue;
-            if (fabs(state->stations[i].kf_freq_hz - state->stations[j].kf_freq_hz) < 125.0) {
+            if (fabs(state->stations[i].kf_freq_hz - state->stations[j].kf_freq_hz) < 150.0) {
                 if (state->stations[i].verified && !state->stations[j].verified) {
                     state->stations[j].active = 0;
                 } else if (!state->stations[i].verified && state->stations[j].verified) {
@@ -178,9 +178,7 @@ void process_fft_frame(DecoderState *state, double step_ms) {
             int weak_sustained = (inst_snr >= (3.85 * sql_scale) && state->acq_accum[b] >= (3.10 * sql_scale));
 
             if (!strong_onset && !weak_sustained) continue;
-
-            if (residual_mags[b] < residual_mags[b - 1] ||
-                residual_mags[b] < residual_mags[b + 1]) continue;
+            if (residual_mags[b] < residual_mags[b - 1] || residual_mags[b] < residual_mags[b + 1]) continue;
 
             double score = inst_snr;
             if (residual_mags[b] > rel_floor && score > best_score) {
@@ -192,15 +190,14 @@ void process_fft_frame(DecoderState *state, double step_ms) {
             }
         }
 
-        if (peak_bin < 0 || residual_mags[peak_bin] <= (MIN_ABS_MAG * 0.45)) {
-            break;
-        }
+        if (peak_bin < 0 || residual_mags[peak_bin] <= (MIN_ABS_MAG * 0.45)) break;
 
         double cand_hz = bin_to_hz(peak_bin);
         int too_close = 0;
         for (int j = 0; j < MAX_STATIONS; j++) {
             if (!state->stations[j].active) continue;
-            if (fabs(cand_hz - state->stations[j].kf_freq_hz) < 165.0) {
+            double min_sep = state->stations[j].verified ? 210.0 : 155.0;
+            if (fabs(cand_hz - state->stations[j].kf_freq_hz) < min_sep) {
                 if (!state->stations[j].verified && state->stations[j].early_buf_len == 0 &&
                     !state->stations[j].is_tone_active &&
                     best_score > state->stations[j].last_frame_snr * 1.5) {
@@ -215,10 +212,7 @@ void process_fft_frame(DecoderState *state, double step_ms) {
         if (!too_close) {
             int slot = -1;
             for (int s = 0; s < MAX_STATIONS; s++) {
-                if (!state->stations[s].active) {
-                    slot = s;
-                    break;
-                }
+                if (!state->stations[s].active) { slot = s; break; }
             }
             if (slot < 0) {
                 double worst_snr = best_score * 0.85;
@@ -241,8 +235,8 @@ void process_fft_frame(DecoderState *state, double step_ms) {
                 state->stations[slot].last_frame_snr = best_score;
                 double lead_in_ms = (WIN_SIZE * 500.0) / SAMPLE_RATE;
                 process_station_morse(state, &state->stations[slot], 1, step_ms + lead_in_ms);
-}
-}
-mask_guard_band(residual_mags, peak_bin);
-}
+            }
+        }
+        mask_guard_band(residual_mags, peak_bin);
+    }
 }

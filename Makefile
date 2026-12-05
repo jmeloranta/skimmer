@@ -1,10 +1,10 @@
 CC = gcc
-CFLAGS = -Wall -Wextra -O2 -std=c11 -MMD -MP
+CFLAGS = -O3 -march=native -fno-math-errno -Wno-stringop-overflow -Wall -Wextra -std=c11 -MMD -MP $(GTK_CFLAGS)
 GTK_CFLAGS = $(shell pkg-config --cflags gtk4)
 GTK_LIBS = $(shell pkg-config --libs gtk4)
 LDFLAGS = -lm -lpthread -ldl
 
-OBJS = main.o fft.o dsp.o tracker.o correlator.o morse.o morse_table.o speed_lock.o viterbi.o viterbi_score.o calldb.o spots.o audio.o ui.o ui_toolbar.o ui_export.o ui_channels.o ui_spectrum.o ui_markup.o
+OBJS = main.o fft.o dsp.o tracker.o correlator.o morse.o morse_table.o morse_emit.o speed_lock.o viterbi.o viterbi_score.o calldb.o spots.o audio.o ui.o ui_toolbar.o ui_export.o ui_channels.o ui_spectrum.o ui_markup.o viterbi_helper.o
 DEPS = $(OBJS:.o=.d)
 TARGET = skimmer
 TESTS = gen_test1 gen_test2 gen_test3 gen_test4 gen_test5 gen_test6
